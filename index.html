@@ -243,7 +243,11 @@ select.fl option{background:#111;color:#fff}
     const ol = $("#sheetList"); ol.textContent = "";
     const cm = v.cm || [];
     $("#sheetNote").textContent = cm.length ? "いいねが多い順・" + cm.length + "件" : "";
-    if (!cm.length) ol.append(el("li", "none", "この動画のコメントはまだ取得できていません"));
+    if (!cm.length) {
+      const li = el("li", "none", "この動画のコメントはまだ取得できていません（毎晩、順番に取得しています）");
+      if (safe(v.url)) { const a = document.createElement("a"); a.href = v.url; a.target = "_blank"; a.rel = "noopener"; a.textContent = "TikTokで見る"; a.style.cssText = "display:block;margin-top:10px;color:#fff;text-decoration:underline"; li.append(a); }
+      ol.append(li);
+    }
     cm.forEach(([text, likes]) => {
       const li = el("li"); li.append(el("p", "", text), el("span", "", likes >= 1e4 ? (likes / 1e4).toFixed(1) + "万" : likes.toLocaleString()));
       ol.append(li);
