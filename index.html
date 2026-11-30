@@ -106,6 +106,23 @@ select.fl option{background:#111;color:#fff}
 .end h2{font-size:16px;font-weight:700;margin:0 0 6px}
 .end p{color:var(--muted);font-size:12px;margin:0 0 20px}
 .end button{border:1px solid var(--line);border-radius:4px;padding:10px 18px;font-size:13px}
+.plays i.up{color:var(--fg);font-weight:700}
+.music.link{cursor:pointer}
+.music.link span{text-decoration:underline;text-decoration-color:var(--dim);text-underline-offset:3px}
+.chip{display:none;align-items:center;gap:8px;margin-top:8px;font-size:12px;color:var(--fg)}
+.chip.on{display:flex}
+.chip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:70vw}
+.chip button{color:var(--muted);font-size:12px;border:1px solid var(--line);border-radius:3px;padding:1px 8px}
+.sounds{height:100%;overflow-y:auto;padding:4px 16px 40px}
+.snd-row{display:flex;gap:12px;align-items:center;width:100%;text-align:left;padding:12px 0;border-bottom:1px solid var(--line)}
+.snd-row .rk{flex:none;width:22px;font-size:15px;font-weight:700;color:var(--muted);font-variant-numeric:tabular-nums}
+.snd-row .th{flex:none;display:flex;gap:2px;width:94px}
+.snd-row .th img{width:30px;height:40px;object-fit:cover;border-radius:2px;background:#222}
+.snd-row .tx{flex:1;min-width:0}
+.snd-row .tx b{display:block;font-size:13px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.snd-row .tx i{display:block;font-style:normal;font-size:11px;color:var(--muted);margin-top:3px}
+.snd-row .tx i em{font-style:normal;color:var(--fg);font-weight:700}
+.snd-note{font-size:11px;color:var(--muted);padding:12px 0 4px}
 .loading{height:100%;display:grid;place-items:center;color:var(--muted);font-size:13px}
 </style>
 </head>
@@ -115,6 +132,7 @@ select.fl option{background:#111;color:#fff}
     <button class="tab" data-f="view" data-v="unseen" aria-pressed="true">未見</button>
     <button class="tab" data-f="view" data-v="all" aria-pressed="false">すべて</button>
     <button class="tab" data-f="view" data-v="saved" aria-pressed="false">保存</button>
+    <button class="tab" data-f="view" data-v="sounds" aria-pressed="false">音源</button>
     <div class="meta"><span id="count"></span><br><span id="updated"></span></div>
   </div>
   <div class="filters" role="toolbar" aria-label="絞り込み">
@@ -128,6 +146,7 @@ select.fl option{background:#111;color:#fff}
     <select class="fl" id="genre" aria-label="ジャンル"><option value="">ジャンル</option></select>
     <select class="fl" id="days" aria-label="期間"><option value="14">14日以内</option><option value="7">7日以内</option><option value="3">3日以内</option></select>
   </div>
+  <div class="chip" id="chip"><span id="chipText"></span><button id="chipClear">解除</button></div>
 </header>
 <main id="feed" tabindex="-1"><div class="loading">読み込み中</div></main>
 <div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-label="コメント">
@@ -144,8 +163,8 @@ select.fl option{background:#111;color:#fff}
     set(k, s){ try { localStorage.setItem(k, JSON.stringify([...s])); } catch {} }
   };
   const seen = store.get("bf_seen"), saved = store.get("bf_saved");
-  const f = { view: "unseen", region: "all", m100: false, hot: false, jpc: false, genre: "", days: 14 };
-  let all = [], list = [], active = null, io;
+  const f = { view: "unseen", region: "all", m100: false, hot: false, jpc: false, genre: "", days: 14, music: "" };
+  let all = [], list = [], sounds = [], active = null, io;
 
   // 線のアイコン（絵文字は使わない）
   const ICON = {
@@ -169,6 +188,10 @@ select.fl option{background:#111;color:#fff}
   const isOv = v => v.region === "🌏海外";
 
   function applyFilters(){
+    if (f.view === "sounds") return renderSounds();
+    const mc = $("#chip"), mv = f.music && all.find(v => v.music_id === f.music);
+    mc.classList.toggle("on", !!mv);
+    if (mv) $("#chipText").textContent = "音源：" + (mv.music || "オリジナル楽曲");
     const now = Date.now(), lim = f.days * 864e5;
     list = all.filter(v =>
       (now - new Date(v.posted)) <= lim &&
@@ -176,8 +199,33 @@ select.fl option{background:#111;color:#fff}
       (f.region === "all" || (f.region === "jp" ? !isOv(v) : isOv(v))) &&
       (!f.m100 || v.plays >= 1e6) && (!f.hot || v.music_count >= 3) &&
       (!f.jpc || v.c_lang === "🇯🇵日本語多め") &&
-      (!f.genre || (v.genre || []).includes(f.genre)));
+      (!f.genre || (v.genre || []).includes(f.genre)) &&
+      (!f.music || v.music_id === f.music));
     render();
+  }
+
+  // 音源タブ：2本以上で使われている音源を、直近3日に増えた本数の順に
+  function renderSounds(){
+    if (io) io.disconnect();
+    feed.textContent = ""; active = null; activeFrame = null;
+    $("#chip").classList.remove("on");
+    $("#count").textContent = sounds.length + "音源";
+    const box = el("div", "sounds");
+    box.append(el("div", "snd-note", "2本以上のバズ動画で使われている音源。直近3日に投稿された本数が多い順"));
+    sounds.forEach((x, i) => {
+      const r = el("button", "snd-row");
+      r.append(el("span", "rk", String(i + 1)));
+      const th = el("span", "th");
+      (x.thumbs || []).slice(0, 3).forEach(u => { if (safe(u)) { const im = el("img"); im.src = u; im.alt = ""; im.loading = "lazy"; th.append(im); } });
+      r.append(th);
+      const tx = el("span", "tx"); tx.append(el("b", "", x.music || "オリジナル楽曲"));
+      const meta = el("i"); meta.append(el("em", "", "3日で" + x.n3 + "本"), "・合計" + x.n + "本・" + x.creators + "人・日本" + x.jp + "本・計" + num(x.plays)[0] + num(x.plays)[1].replace("再生", ""));
+      tx.append(meta); r.append(tx);
+      r.onclick = () => { f.music = x.music_id; f.view = "all"; f.days = 14; $("#days").value = "14"; syncUI(); save(); applyFilters(); };
+      box.append(r);
+    });
+    if (!sounds.length) box.append(el("div", "snd-note", "まだありません"));
+    feed.append(box);
   }
 
   function act(name, label, cls){
@@ -206,6 +254,7 @@ select.fl option{background:#111;color:#fff}
     const bits = [md(v.posted) + "投稿"];
     if (v.region && v.region !== "不明") bits.push(plain(v.region));
     if (v.c_jp != null) bits.push("日本語コメ " + Math.round(v.c_jp * 100) + "%");
+    if (v.g24 >= 1e4) p.append(el("i", "up", "1日で+" + (v.g24 >= 1e6 ? Math.round(v.g24 / 1e4) : (v.g24 / 1e4).toFixed(1)) + "万"));
     p.append(el("i", "", bits.join("・")));
     if ((v.genre || []).length) p.append(el("i", "g", v.genre.map(g => "#" + g).join(" ")));
     txt.append(p);
@@ -213,7 +262,8 @@ select.fl option{background:#111;color:#fff}
     if (v.desc) txt.append(el("div", "desc", v.desc));
     if ((v.genre || []).length) { const t = el("div", "tags"); v.genre.forEach(g => t.append(el("span", "", "#" + g))); txt.append(t); }
 
-    const m = el("div", "music"); m.innerHTML = NOTE;
+    const m = el("div", "music" + (v.music_count >= 2 && !f.music ? " link" : "")); m.innerHTML = NOTE;
+    if (v.music_count >= 2 && !f.music) { m.title = "この音源の動画だけ見る"; m.onclick = () => { f.music = v.music_id; f.view = "all"; syncUI(); save(); applyFilters(); }; }
     if (v.music_count >= 2) m.append(el("em", "", "同音源 " + v.music_count));
     m.append(el("span", "", v.music || "オリジナル楽曲"));
     txt.append(m);
@@ -332,11 +382,12 @@ select.fl option{background:#111;color:#fff}
     $("#genre").classList.toggle("on", !!f.genre);
     $("#days").classList.toggle("on", f.days !== 14);
   }
+  const save = () => { try { localStorage.setItem("bf_filters", JSON.stringify(f)); } catch {} };
   function setFilter(k, v){
-    f[k] = v; syncUI();
-    try { localStorage.setItem("bf_filters", JSON.stringify(f)); } catch {}
+    f[k] = v; syncUI(); save();
     applyFilters();
   }
+  $("#chipClear").onclick = () => setFilter("music", "");
   document.querySelectorAll("[data-f]").forEach(b => b.addEventListener("click", () => {
     const k = b.dataset.f, v = b.dataset.v;
     if (v === "1") setFilter(k, !f[k]);
@@ -352,7 +403,7 @@ select.fl option{background:#111;color:#fff}
   });
 
   fetch("data.json?t=" + Date.now()).then(r => r.json()).then(d => {
-    all = d.videos || [];
+    all = d.videos || []; sounds = d.sounds || [];
     $("#updated").textContent = d.updated ? md(d.updated) + " " + d.updated.slice(11, 16) + " 更新" : "";
     [...new Set(all.flatMap(v => v.genre || []))].sort().forEach(g => { const o = el("option", "", g); o.value = g; $("#genre").append(o); });
     try { Object.assign(f, JSON.parse(localStorage.getItem("bf_filters") || "{}")); } catch {}
