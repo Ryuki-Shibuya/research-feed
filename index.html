@@ -154,6 +154,8 @@ select.fl option{background:#111;color:#fff}
     user: '<circle cx="12" cy="8.5" r="4"/><path d="M4.5 20.5c1.2-3.8 4-5.5 7.5-5.5s6.3 1.7 7.5 5.5"/>',
     sound: '<path d="M9 18V5.5l11-2V16"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/>',
     comment: '<path d="M20 11.5c0 4.1-3.6 7.5-8 7.5-1.3 0-2.5-.3-3.6-.8L4 19.5l1.2-3.6C4.4 14.6 4 13.1 4 11.5 4 7.4 7.6 4 12 4s8 3.4 8 7.5z"/>',
+    soundOn: '<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/>',
+    soundOff: '<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M16 9.5l5 5M21 9.5l-5 5"/>',
     up: '<path d="M6 15l6-6 6 6"/>', down: '<path d="M6 9l6 6 6-6"/>'
   };
   const NOTE = '<svg viewBox="0 0 24 24"><path d="M9 18V5.5l11-2V16h-2V6.2l-7 1.3V18z"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/></svg>';
@@ -224,7 +226,10 @@ select.fl option{background:#111;color:#fff}
     sv.onclick = () => { saved.has(v.id) ? saved.delete(v.id) : saved.add(v.id); store.set("bf_saved", saved); sv.classList.toggle("on", saved.has(v.id)); };
     const cb = act("comment", "コメント" + (v.cm && v.cm.length ? " " + v.cm.length : ""));
     cb.onclick = () => openComments(v);
-    acts.append(sv, cb, actLink("https://www.tiktok.com/@" + encodeURIComponent(v.uid), "user", "プロフ"));
+    const snd = act(soundOn ? "soundOn" : "soundOff", soundOn ? "音あり" : "音なし", "snd");
+    snd.setAttribute("aria-label", soundOn ? "音を消す" : "音を出す");
+    snd.onclick = () => setSound(!soundOn);
+    acts.append(snd, sv, cb, actLink("https://www.tiktok.com/@" + encodeURIComponent(v.uid), "user", "プロフ"));
     if (safe(v.music_url)) acts.append(actLink(v.music_url, "sound", "音源"));
     if (safe(v.url)) acts.append(actLink(v.url, "open", "TikTok"));
     acts.append(up, dn);
@@ -264,14 +269,47 @@ select.fl option{background:#111;color:#fff}
   function play(slide){
     if (active === slide) return;
     if (active) { const fr = active.querySelector("iframe"); if (fr) fr.remove(); }
-    active = slide;
+    active = slide; activeFrame = null; playerMuted = null; playing = false; started = 0;
     const v = list[+slide.dataset.i];
     const fr = document.createElement("iframe");
     fr.src = "https://www.tiktok.com/player/v1/" + encodeURIComponent(v.id) + "?autoplay=1&loop=1&rel=0&description=0&music_info=0";
     fr.allow = "autoplay; fullscreen; encrypted-media; picture-in-picture"; fr.title = v.name + " の動画";
-    slide.querySelector(".stage").append(fr);
+    slide.querySelector(".stage").append(fr); activeFrame = fr;
     if (!seen.has(v.id)) { seen.add(v.id); store.set("bf_seen", seen); }  // 画面に出たら「見た」
   }
+
+  // 音あり／なしを覚えて、次の動画にも引き継ぐ（TikTokプレーヤーとはpostMessageでやりとり）
+  let soundOn = false, activeFrame = null, quietUntil = 0, playerMuted = null, playing = false, started = 0, retries = 0;
+  try { soundOn = localStorage.getItem("bf_sound") === "1"; } catch {}
+  const send = type => { if (activeFrame && activeFrame.contentWindow) activeFrame.contentWindow.postMessage({ type, value: null, "x-tiktok-player": true }, "https://www.tiktok.com"); };
+  function setSound(on, fromPlayer){
+    soundOn = on;
+    try { localStorage.setItem("bf_sound", on ? "1" : "0"); } catch {}
+    document.querySelectorAll(".act.snd").forEach(b => { b.innerHTML = svg(on ? "soundOn" : "soundOff"); b.append(el("span", "", on ? "音あり" : "音なし")); b.setAttribute("aria-label", on ? "音を消す" : "音を出す"); });
+    if (!fromPlayer) { quietUntil = Date.now() + 1500; send(on ? "unMute" : "mute"); }
+  }
+  window.addEventListener("message", e => {
+    if (e.origin !== "https://www.tiktok.com" || !activeFrame || e.source !== activeFrame.contentWindow) return;
+    let d = e.data; if (typeof d === "string") { try { d = JSON.parse(d); } catch { return; } }
+    if (!d || !d["x-tiktok-player"]) return;
+    const apply = () => { quietUntil = Date.now() + 2000; send(soundOn ? "unMute" : "mute"); };
+    if (d.type === "onStateChange" && d.value === 1 && !started) {
+      // 再生が始まってから音の設定を合わせる（始まる前に送ると無視される）
+      started = Date.now(); retries = 0; setTimeout(apply, 300);
+    }
+    else if (d.type === "onStateChange" && d.value === 2 && soundOn && started && Date.now() - started < 6000) {
+      // 音ありにしたせいでブラウザに止められたら、もう一度再生 → それでもだめなら今回だけ音なしで再生
+      retries++;
+      if (retries === 1) send("play");
+      else if (retries === 2) { quietUntil = Date.now() + 2000; send("mute"); send("play"); }
+    }
+    else if (d.type === "onMute") {
+      playerMuted = !!d.value;
+      // プレーヤーのスピーカーを押して変えたときも覚える（こちらから切り替えた直後の通知は無視）
+      if (started && Date.now() > quietUntil) setSound(!d.value, true);
+    }
+    if (d.type === "onStateChange") playing = d.value === 1;
+  });
 
   function observe(){
     if (io) io.disconnect();
