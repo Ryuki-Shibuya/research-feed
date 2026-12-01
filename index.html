@@ -390,7 +390,7 @@ select.fl option{background:#111;color:#fff}
     slides = list.map((v, i) => { const s = el("section", "slide"); s.dataset.i = i; feed.append(s); return s; });
     const end = el("section", "end"); const box = el("div");
     box.append(el("h2", "", list.length ? "ここまでです" : (f.view === "unseen" ? "この条件の動画はすべて見ました" : "該当する動画がありません")));
-    box.append(el("p", "", "毎朝7時に更新されます"));
+    box.append(el("p", "", "1時間ごとに新しい動画が追加されます"));
     if (f.view === "unseen") { const b = el("button", "", "見た動画も表示する"); b.onclick = () => setFilter("view", "all"); box.append(b); }
     end.append(box); feed.append(end);
     feed.scrollTop = 0;
