@@ -6,6 +6,8 @@
 <meta name="robots" content="noindex,nofollow">
 <meta name="theme-color" content="#000000">
 <title>リサーチフィード</title>
+<link rel="preconnect" href="https://www.tiktok.com">
+<link rel="dns-prefetch" href="https://www.tiktok.com">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&display=swap">
 <style>
@@ -262,7 +264,7 @@ select.fl option{background:#111;color:#fff}
 
   // 音源タブ：2本以上で使われている音源を、直近3日に増えた本数の順に
   function renderSounds(){
-    stop(); if (io) io.disconnect();
+    stop(); if (io) io.disconnect(); frames.clear();
     feed.textContent = ""; slides = []; cur = -1;
     $("#chip").classList.remove("on");
     $("#count").textContent = sounds.length + "音源";
@@ -386,7 +388,7 @@ select.fl option{background:#111;color:#fff}
   })();
 
   function render(){
-    stop(); feed.textContent = ""; cur = -1;
+    stop(); frames.clear(); feed.textContent = ""; cur = -1;
     slides = list.map((v, i) => { const s = el("section", "slide"); s.dataset.i = i; feed.append(s); return s; });
     const end = el("section", "end"); const box = el("div");
     box.append(el("h2", "", list.length ? "ここまでです" : (f.view === "unseen" ? "この条件の動画はすべて見ました" : "該当する動画がありません")));
@@ -403,10 +405,12 @@ select.fl option{background:#111;color:#fff}
   function focusSlide(i){
     if (i === cur || !slides[i]) return;
     cur = i;
+    // プレーヤーは「今の1本」と「先読みした次の1本」だけ残す（スマホのメモリを使いすぎない）
+    [...frames.keys()].forEach(k => { if (k !== i && k !== i + 1) dropFrame(k); });
     slides.forEach((s, j) => { if (Math.abs(j - i) <= 2) fill(s); else if (Math.abs(j - i) > 4) empty(s); });
     updateMeta();
     stop();
-    clearTimeout(playT); playT = setTimeout(() => play(i), 220);
+    clearTimeout(playT); playT = setTimeout(() => play(i), frames.has(i) ? 0 : 120);
   }
   function updateMeta(){
     $("#count").innerHTML = slides.length ? `<b>${cur + 1}</b> / ${slides.length}本` : "0本";
@@ -414,35 +418,63 @@ select.fl option{background:#111;color:#fff}
   }
 
   // 音あり／なしを覚えて、次の動画にも引き継ぐ（TikTokプレーヤーとはpostMessageでやりとり）
-  let soundOn = false, activeFrame = null, quietUntil = 0, started = 0, retries = 0, loadT;
+  let soundOn = false, activeFrame = null, quietUntil = 0, started = 0, retries = 0, loadT, preT;
+  const frames = new Map();  // スライド番号 → プレーヤー（今の1本＋先読みの1本）
   try { soundOn = localStorage.getItem("bf_sound") === "1"; } catch {}
+  function makeFrame(i, autoplay){
+    const s = slides[i], v = list[i]; if (!s || !v) return null;
+    fill(s);
+    const fr = document.createElement("iframe");
+    // 先読みも自動再生で読み込み、動き出したら止める（止めた状態だとTikTok側が準備を始めないため）
+    fr.src = "https://www.tiktok.com/player/v1/" + encodeURIComponent(v.id) + "?autoplay=1&loop=1&rel=0&description=0&music_info=0";
+    fr._pre = !autoplay;
+    fr.allow = "autoplay; fullscreen; encrypted-media; picture-in-picture"; fr.title = v.name + " の動画";
+    s.querySelector(".stage").append(fr); frames.set(i, fr);
+    return fr;
+  }
+  function dropFrame(i){
+    const fr = frames.get(i); if (!fr) return;
+    fr.parentNode?.classList.remove("loading"); fr.remove(); frames.delete(i);
+    if (activeFrame === fr) activeFrame = null;
+  }
   function stop(){
-    clearTimeout(playT); clearTimeout(loadT); clearTimeout(seenT);
-    if (activeFrame) { const st = activeFrame.parentNode; activeFrame.remove(); if (st) st.classList.remove("loading"); }
+    clearTimeout(playT); clearTimeout(loadT); clearTimeout(seenT); clearTimeout(preT);
+    if (activeFrame) { sendTo(activeFrame, "pause"); activeFrame.parentNode?.classList.remove("loading"); }
     activeFrame = null; started = 0;
   }
   function play(i){
     const s = slides[i], v = list[i]; if (!s || !v) return;
     fill(s);
     const st = s.querySelector(".stage"); st.querySelector(".msg")?.remove();
-    const fr = document.createElement("iframe");
-    fr.src = "https://www.tiktok.com/player/v1/" + encodeURIComponent(v.id) + "?autoplay=1&loop=1&rel=0&description=0&music_info=0";
-    fr.allow = "autoplay; fullscreen; encrypted-media; picture-in-picture"; fr.title = v.name + " の動画";
-    st.classList.add("loading"); st.append(fr); activeFrame = fr; retries = 0;
+    let fr = frames.get(i);
+    if (fr && fr._err) { dropFrame(i); return fail(st, document.createElement("iframe"), v, "この動画はTikTok側で見られなくなっています（削除・非公開など）"); }
+    activeFrame = fr || makeFrame(i, true); fr = activeFrame; retries = 0; started = 0;
+    if (fr._ready) { ready(fr); if (fr._pre) fr.contentWindow?.postMessage({ type: "seekTo", value: 0, "x-tiktok-player": true }, "https://www.tiktok.com"); sendTo(fr, "play"); }  // 先読み済み：頭からすぐ再生
+    else {
+      st.classList.add("loading");
+      // 先読みが間に合っていなければ、少し待ってから作り直す
+      if (fr._pre) setTimeout(() => { if (activeFrame === fr && !fr._ready && cur === i) { dropFrame(i); activeFrame = makeFrame(i, true); st.classList.add("loading"); } }, 3500);
+    }
+    fr._pre = false;
     // 読み込めないまま時間がたったら、冒頭スクショのまま「TikTokで開く」を出す
     loadT = setTimeout(() => { if (activeFrame === fr && !fr.classList.contains("ready")) fail(st, fr, v, "読み込みに時間がかかっています"); }, 12000);
     // 1.2秒以上見たら「見た」にする（素早く飛ばした動画は未見のまま）
     seenT = setTimeout(() => { if (cur === i && !seen.has(v.id)) { seen.add(v.id); store.set("bf_seen", seen); } }, 1200);
+    // 今の動画が動き出したら、次の1本を止めた状態で先読みしておく
+    const pre = () => { if (cur === i && !frames.has(i + 1) && slides[i + 1]) makeFrame(i + 1, false); };
+    preT = setTimeout(pre, fr._ready ? 800 : 2500);
   }
   function ready(fr){ if (!fr.classList.contains("ready")) { fr.classList.add("ready"); fr.parentNode?.classList.remove("loading"); } }
   function fail(st, fr, v, why){
     fr.remove(); if (activeFrame === fr) activeFrame = null;
+    for (const [k, x] of frames) if (x === fr) frames.delete(k);
     st.classList.remove("loading");
     const m = el("div", "msg", why);
     if (safe(v.url)) { const a = el("a", "", "TikTokで開く"); a.href = v.url; a.target = "_blank"; a.rel = "noopener"; m.append(el("br"), a); }
     st.append(m);
   }
-  const send = type => { if (activeFrame && activeFrame.contentWindow) activeFrame.contentWindow.postMessage({ type, value: null, "x-tiktok-player": true }, "https://www.tiktok.com"); };
+  const sendTo = (fr, type) => { if (fr && fr.contentWindow) fr.contentWindow.postMessage({ type, value: null, "x-tiktok-player": true }, "https://www.tiktok.com"); };
+  const send = type => sendTo(activeFrame, type);
   function setSound(on, fromPlayer){
     soundOn = on;
     try { localStorage.setItem("bf_sound", on ? "1" : "0"); } catch {}
@@ -450,10 +482,20 @@ select.fl option{background:#111;color:#fff}
     if (!fromPlayer) { quietUntil = Date.now() + 1500; send(on ? "unMute" : "mute"); }
   }
   window.addEventListener("message", e => {
-    if (e.origin !== "https://www.tiktok.com" || !activeFrame || e.source !== activeFrame.contentWindow) return;
+    if (e.origin !== "https://www.tiktok.com") return;
     let d = e.data; if (typeof d === "string") { try { d = JSON.parse(d); } catch { return; } }
     if (!d || !d["x-tiktok-player"]) return;
+    // 先読み中のプレーヤー：準備できたかだけ覚えておく（勝手に動き出したら止める）
+    const pf = [...frames.values()].find(x => x.contentWindow === e.source);
+    if (pf && pf !== activeFrame) {
+      if (d.type === "onPlayerError" || d.type === "onError") pf._err = true;
+      else if (d.type === "onPlayerReady" || d.type === "onStateChange" || d.type === "onCurrentTime") pf._ready = true;
+      if ((d.type === "onStateChange" && d.value === 1) || d.type === "onCurrentTime") { sendTo(pf, "mute"); sendTo(pf, "pause"); }
+      return;
+    }
+    if (!activeFrame || e.source !== activeFrame.contentWindow) return;
     const fr = activeFrame;
+    if (d.type === "onPlayerReady" || d.type === "onStateChange" || d.type === "onCurrentTime") fr._ready = true;
     if (d.type === "onPlayerError" || d.type === "onError") {
       const v = list[cur]; if (v) fail(fr.parentNode, fr, v, "この動画はTikTok側で見られなくなっています（削除・非公開など）");
       return;
