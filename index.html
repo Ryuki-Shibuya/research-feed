@@ -405,8 +405,8 @@ select.fl option{background:#111;color:#fff}
   function focusSlide(i){
     if (i === cur || !slides[i]) return;
     cur = i;
-    // プレーヤーは「今の1本」と「先読みした次の1本」だけ残す（スマホのメモリを使いすぎない）
-    [...frames.keys()].forEach(k => { if (k !== i && k !== i + 1) dropFrame(k); });
+    // プレーヤーは「今の1本」と「先読みした次の2本」だけ残す（スマホのメモリを使いすぎない）
+    [...frames.keys()].forEach(k => { if (k < i || k > i + PRELOAD) dropFrame(k); });
     slides.forEach((s, j) => { if (Math.abs(j - i) <= 2) fill(s); else if (Math.abs(j - i) > 4) empty(s); });
     updateMeta();
     stop();
@@ -419,7 +419,8 @@ select.fl option{background:#111;color:#fff}
 
   // 音あり／なしを覚えて、次の動画にも引き継ぐ（TikTokプレーヤーとはpostMessageでやりとり）
   let soundOn = false, activeFrame = null, quietUntil = 0, started = 0, retries = 0, loadT, preT;
-  const frames = new Map();  // スライド番号 → プレーヤー（今の1本＋先読みの1本）
+  const frames = new Map();  // スライド番号 → プレーヤー（今の1本＋先読みの分）
+  const PRELOAD = 2;         // 何本先まで先読みするか
   try { soundOn = localStorage.getItem("bf_sound") === "1"; } catch {}
   function makeFrame(i, autoplay){
     const s = slides[i], v = list[i]; if (!s || !v) return null;
@@ -460,8 +461,16 @@ select.fl option{background:#111;color:#fff}
     loadT = setTimeout(() => { if (activeFrame === fr && !fr.classList.contains("ready")) fail(st, fr, v, "読み込みに時間がかかっています"); }, 12000);
     // 1.2秒以上見たら「見た」にする（素早く飛ばした動画は未見のまま）
     seenT = setTimeout(() => { if (cur === i && !seen.has(v.id)) { seen.add(v.id); store.set("bf_seen", seen); } }, 1200);
-    // 今の動画が動き出したら、次の1本を止めた状態で先読みしておく
-    const pre = () => { if (cur === i && !frames.has(i + 1) && slides[i + 1]) makeFrame(i + 1, false); };
+    // 今の動画が動き出したら、次の動画を1本ずつ順に先読みしておく（同時に読み込んで今の動画を遅くしない）
+    const pre = () => {
+      if (cur !== i) return;
+      for (let k = i + 1; k <= i + PRELOAD; k++) {
+        if (!slides[k]) return;
+        const x = frames.get(k);
+        if (!x) { makeFrame(k, false); preT = setTimeout(pre, 1500); return; }
+        if (!x._ready) { preT = setTimeout(pre, 700); return; }  // 前の1本の準備ができてから次へ
+      }
+    };
     preT = setTimeout(pre, fr._ready ? 800 : 2500);
   }
   function ready(fr){ if (!fr.classList.contains("ready")) { fr.classList.add("ready"); fr.parentNode?.classList.remove("loading"); } }
