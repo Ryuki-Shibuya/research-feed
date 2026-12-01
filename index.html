@@ -192,7 +192,7 @@ select.fl option{background:#111;color:#fff}
     <button class="fl" data-f="region" data-v="ov" aria-pressed="false">海外</button>
     <span class="sep"></span>
     <button class="fl" data-f="m100" data-v="1" aria-pressed="false">100万回以上</button>
-    <button class="fl" data-f="hot" data-v="1" aria-pressed="false">同じ音源3本以上</button>
+    <button class="fl" data-f="hot" data-v="1" aria-pressed="false" title="同じ音源のバズ動画が3本以上">バズ音源🎧</button>
     <button class="fl" data-f="jpc" data-v="1" aria-pressed="false">日本語コメント多め</button>
     <span class="sep"></span>
     <select class="fl" id="genre" aria-label="ジャンル"><option value="">ジャンル</option></select>
@@ -240,7 +240,9 @@ select.fl option{background:#111;color:#fff}
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   const safe = u => (typeof u === "string" && u.startsWith("https://")) ? u : null;
   const plain = s => (s || "").replace(/^[^\p{L}\p{N}]+/u, "");  // 先頭の絵文字を外す
-  const isOv = v => v.region === "🌏海外";
+  // 日本語のコメントが多い動画は、海外と判定されていても日本のコンテンツとして扱う
+  const jpCom = v => v.c_lang === "🇯🇵日本語多め";
+  const isOv = v => v.region === "🌏海外" && !jpCom(v);
 
   let toastT;
   function toast(msg){ const t = $("#toast"); t.textContent = msg; t.classList.add("on"); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("on"), 1400); }
@@ -319,7 +321,8 @@ select.fl option{background:#111;color:#fff}
 
     const sub = el("div", "sub");
     const bits = [md(v.posted) + "投稿"];
-    if (v.region && v.region !== "不明") bits.push(plain(v.region));
+    if (jpCom(v) && v.region !== "🇯🇵日本") bits.push("日本（コメントから判定）");
+    else if (v.region && v.region !== "不明") bits.push(plain(v.region));
     if (v.c_jp != null) bits.push("日本語コメ" + Math.round(v.c_jp * 100) + "%");
     sub.append(bits.join(" · "));
     if ((v.genre || []).length) { sub.append(" · "); sub.append(el("b", "", v.genre.join(" / "))); }
