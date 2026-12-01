@@ -193,6 +193,8 @@ body.scrolling #players iframe{opacity:0}
     <div class="meta"><span id="count"></span><br><span id="updated"></span></div>
   </div>
   <div class="filters" role="toolbar" aria-label="絞り込み">
+    <select class="fl" id="sort" aria-label="並び順"><option value="found">見つけた順</option><option value="posted">投稿が新しい順</option><option value="plays">再生数が多い順</option><option value="likes">いいねが多い順</option><option value="g24">1日の伸びが大きい順</option></select>
+    <span class="sep"></span>
     <button class="fl" data-f="region" data-v="jp" aria-pressed="false">日本</button>
     <button class="fl" data-f="region" data-v="ov" aria-pressed="false">海外</button>
     <span class="sep"></span>
@@ -223,7 +225,7 @@ body.scrolling #players iframe{opacity:0}
     set(k, s){ try { localStorage.setItem(k, JSON.stringify([...s])); } catch {} }
   };
   const seen = store.get("bf_seen"), saved = store.get("bf_saved");
-  const f = { view: "unseen", region: "all", m100: false, hot: false, jpc: false, genre: "", days: 14, music: "" };
+  const f = { view: "unseen", region: "all", m100: false, hot: false, jpc: false, genre: "", days: 14, music: "", sort: "found" };
   let all = [], list = [], sounds = [], slides = [], cur = -1, io;
 
   // 線のアイコン（絵文字は使わない）
@@ -267,6 +269,10 @@ body.scrolling #players iframe{opacity:0}
       (!f.jpc || v.c_lang === "🇯🇵日本語多め") &&
       (!f.genre || (v.genre || []).includes(f.genre)) &&
       (!f.music || v.music_id === f.music));
+    // 並び順。データは「見つけた順」で届くので、それ以外のときだけ並べ替える（伸びが分からない動画は後ろへ）
+    const key = { posted: v => +new Date(v.posted) || 0, plays: v => +v.plays || 0, likes: v => +v.likes || 0,
+                  g24: v => v.g24 == null ? -1 : +v.g24 }[f.sort];
+    if (key) list.sort((a, b) => key(b) - key(a));
     render();
   }
 
@@ -593,6 +599,7 @@ body.scrolling #players iframe{opacity:0}
     });
     $("#genre").classList.toggle("on", !!f.genre);
     $("#days").classList.toggle("on", f.days !== 14);
+    $("#sort").classList.toggle("on", f.sort !== "found");
   }
   const save = () => { try { localStorage.setItem("bf_filters", JSON.stringify(f)); } catch {} };
   function setFilter(k, v){ f[k] = v; syncUI(); save(); applyFilters(); }
@@ -605,6 +612,7 @@ body.scrolling #players iframe{opacity:0}
   }));
   $("#genre").onchange = e => setFilter("genre", e.target.value);
   $("#days").onchange = e => setFilter("days", +e.target.value);
+  $("#sort").onchange = e => setFilter("sort", e.target.value);
   document.addEventListener("keydown", e => {
     if (e.target.closest("select,input,textarea") || e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.key === "Escape") return closeSheet();
@@ -627,6 +635,8 @@ body.scrolling #players iframe{opacity:0}
     [...new Set(all.flatMap(v => v.genre || []))].sort().forEach(g => { const o = el("option", "", g); o.value = g; $("#genre").append(o); });
     try { Object.assign(f, JSON.parse(localStorage.getItem("bf_filters") || "{}")); } catch {}
     $("#genre").value = f.genre; $("#days").value = String(f.days);
+    if (![...$("#sort").options].some(o => o.value === f.sort)) f.sort = "found";
+    $("#sort").value = f.sort;
     syncUI(); applyFilters();
   }).catch(() => { feed.innerHTML = '<div class="loading">データを読み込めませんでした。時間をおいて再読み込みしてください</div>'; });
 })();
