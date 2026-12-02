@@ -524,18 +524,35 @@ select.fl option{background:#111;color:#fff}
     if (fr._ready) {  // 先読み済み：頭からすぐ再生
       if (fr._pre) postTo(fr, "seekTo", 0);
       sendTo(fr, "play"); st.classList.remove("loading");
-    } else st.classList.add("loading");
+    } else {
+      st.classList.add("loading");
+      // 先読み中に止めていた・自動再生が始まっていない場合に備えて、音なしで再生を指示し、1.5秒ごとにもう一度押す
+      const kick = () => { if (activeFrame !== fr || fr._ready) return; if (fr._ok) { sendTo(fr, "mute"); sendTo(fr, "play"); } fr._kick = setTimeout(kick, 1500); };
+      clearTimeout(fr._kick); kick();
+    }
     fr._pre = false;
     showActive();
     if (fr._ready) preloadNext();
     // 4秒たっても始まらなければ、TikTok側の読み込み制限の可能性。お知らせを出して、5秒後に1回だけ読み込み直す
-    loadT = setTimeout(() => {
+    // 2.5秒たってもプレーヤーから何の合図もない＝TikTok側に読み込みをはじかれている。黙って最大2回読み込み直す
+    const giveUp = () => {
       if (activeFrame !== fr || fr._ready) return;
       dropFrame(i);
-      fail(st, v, retry ? "読み込めませんでした。TikTok側で読み込みが制限されているかもしれません。少し待ってからもう一度試してください"
-                        : "TikTok側の読み込み制限中かもしれません。数秒後にもう一度読み込みます", () => play(i, true));
+      fail(st, v, retry ? "TikTok側で読み込みが混み合っているようです。少し待ってからもう一度試すか、TikTokで開いて見てください"
+                        : "読み込みに時間がかかっています。数秒後にもう一度読み込みます", () => play(i, true));
       if (!retry) loadT = setTimeout(() => { if (cur === i && !activeFrame) play(i, true); }, 5000);
-    }, retry ? 8000 : 4000);
+    };
+    loadT = setTimeout(() => {
+      if (activeFrame !== fr || fr._ready) return;
+      if (!fr._msg && (fr._tries || 0) < 2) {
+        const n = (fr._tries || 0) + 1;
+        dropFrame(i);
+        const nf = makeFrame(i); if (!nf) return;
+        nf._tries = n; nf._pre = false; activeFrame = nf;
+        return play(i, retry);
+      }
+      loadT = setTimeout(giveUp, retry ? 5500 : 1500);
+    }, 2500);
   }
   // 次の動画を1本ずつ順に先読みする（前の1本の準備ができてから次へ。今の動画の読み込みを邪魔しない）
   function preloadNext(){
@@ -568,6 +585,7 @@ select.fl option{background:#111;color:#fff}
     let d = e.data; if (typeof d === "string") { try { d = JSON.parse(d); } catch { return; } }
     if (!d || !d["x-tiktok-player"]) return;
     const fr = [...frames.values()].find(x => x.contentWindow === e.source); if (!fr) return;
+    fr._msg = true;
     const isErr = d.type === "onPlayerError" || d.type === "onError";
     // 表に出すのは実際に再生が始まってから（準備できた直後はまだ白い下地が見えることがあるため）
     // 再生位置が実際に進み始めたのを確かめてから（合図だけ来て映像が出ていないと白く見えるため）
@@ -575,6 +593,9 @@ select.fl option{background:#111;color:#fff}
     const first = alive && !fr._ready;
     if (isErr) fr._err = true;
     if (alive) fr._ready = true;
+    // プレーヤーの準備ができたら、音なしで再生を指示する
+    //（音ありの自動再生はブラウザに止められることがあり、TikTok任せだと始まらずにくるくるが続くため）
+    if (d.type === "onPlayerReady") { fr._ok = true; sendTo(fr, "mute"); sendTo(fr, "play"); }
 
     if (fr !== activeFrame) {
       // 先読み中：動き出したら音を消して止めておく。準備できたら次の1本へ
