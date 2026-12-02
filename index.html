@@ -526,8 +526,9 @@ select.fl option{background:#111;color:#fff}
       sendTo(fr, "play"); st.classList.remove("loading");
     } else {
       st.classList.add("loading");
-      // 先読み中に止めていた・自動再生が始まっていない場合に備えて、音なしで再生を指示し、1.5秒ごとにもう一度押す
-      const kick = () => { if (activeFrame !== fr || fr._ready) return; if (fr._ok) { sendTo(fr, "mute"); sendTo(fr, "play"); } fr._kick = setTimeout(kick, 1500); };
+      // 自動再生が始まっていない場合に備えて、音なしで再生を指示し、1.5秒ごとにもう一度押す
+      // 再生が始まったら（started）押すのをやめる。続けると、音ありに戻した直後にまた音を消してしまうため
+      const kick = () => { if (activeFrame !== fr || fr._ready || started) return; if (fr._ok) { quietUntil = Date.now() + 2000; sendTo(fr, "mute"); sendTo(fr, "play"); } fr._kick = setTimeout(kick, 1500); };
       clearTimeout(fr._kick); kick();
     }
     fr._pre = false;
@@ -595,7 +596,7 @@ select.fl option{background:#111;color:#fff}
     if (alive) fr._ready = true;
     // プレーヤーの準備ができたら、音なしで再生を指示する
     //（音ありの自動再生はブラウザに止められることがあり、TikTok任せだと始まらずにくるくるが続くため）
-    if (d.type === "onPlayerReady") { fr._ok = true; sendTo(fr, "mute"); sendTo(fr, "play"); }
+    if (d.type === "onPlayerReady") { fr._ok = true; if (fr === activeFrame) quietUntil = Date.now() + 2000; sendTo(fr, "mute"); sendTo(fr, "play"); }
 
     if (fr !== activeFrame) {
       // 先読み中：動き出したら音を消して止めておく。準備できたら次の1本へ
@@ -607,6 +608,8 @@ select.fl option{background:#111;color:#fff}
     if (isErr) { dropFrame(cur); if (st) fail(st, list[cur], "この動画はTikTok側で見られなくなっています（削除・非公開など）"); return; }
     if (first) { st?.classList.remove("loading"); showActive(); preloadNext(); }
     const apply = () => { quietUntil = Date.now() + 2000; send(soundOn ? "unMute" : "mute"); };
+    // 映像が実際に動き出した時点でも、もう一度「音あり」に合わせる（途中の音消しと入れ違いになっても戻す）
+    if (first && soundOn) apply();
     if (d.type === "onStateChange") paused = d.value === 2;
     if (d.type === "onStateChange" && d.value === 1 && !started) {
       // 再生が始まってから音の設定を合わせる（始まる前に送ると無視される）
