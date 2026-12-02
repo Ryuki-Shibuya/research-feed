@@ -468,6 +468,9 @@ select.fl option{background:#111;color:#fff}
   let playT, loadT, activeFrame = null;
   let soundOn = false, quietUntil = 0, started = 0, retries = 0, paused = false;
   try { soundOn = localStorage.getItem("bf_sound") === "1"; } catch {}
+  // iPhone・iPad では、画面に触れていないときに音を出そうとすると再生ごと止められる。
+  // そこで次の動画は必ず音なしで自動再生し、音は1本ずつ音ボタンで出してもらう（止まったままになるのを防ぐ）
+  let soundBlocked = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 
   function focusSlide(i){
     if (i === cur || !slides[i]) return;
@@ -521,6 +524,7 @@ select.fl option{background:#111;color:#fff}
     if (!fr) fr = makeFrame(i);
     if (!fr) return;
     activeFrame = fr; retries = 0; started = 0;
+    if (soundBlocked && soundOn) setSound(false, true);  // 新しい動画は音なしから
     if (fr._ready) {  // 先読み済み：頭からすぐ再生
       if (fr._pre) postTo(fr, "seekTo", 0);
       sendTo(fr, "play"); st.classList.remove("loading");
@@ -528,7 +532,7 @@ select.fl option{background:#111;color:#fff}
       st.classList.add("loading");
       // 自動再生が始まっていない場合に備えて、音なしで再生を指示し、1.5秒ごとにもう一度押す
       // 再生が始まったら（started）押すのをやめる。続けると、音ありに戻した直後にまた音を消してしまうため
-      const kick = () => { if (activeFrame !== fr || fr._ready || started) return; if (fr._ok) { quietUntil = Date.now() + 2000; sendTo(fr, "mute"); sendTo(fr, "play"); } fr._kick = setTimeout(kick, 1500); };
+      const kick = () => { if (activeFrame !== fr || fr._ready || (started && !soundBlocked)) return; if (fr._ok) { quietUntil = Date.now() + 2000; sendTo(fr, "mute"); sendTo(fr, "play"); } fr._kick = setTimeout(kick, 1500); };
       clearTimeout(fr._kick); kick();
     }
     fr._pre = false;
@@ -607,7 +611,7 @@ select.fl option{background:#111;color:#fff}
     const st = slides[cur]?.querySelector(".stage");
     if (isErr) { dropFrame(cur); if (st) fail(st, list[cur], "この動画はTikTok側で見られなくなっています（削除・非公開など）"); return; }
     if (first) { st?.classList.remove("loading"); showActive(); preloadNext(); }
-    const apply = () => { quietUntil = Date.now() + 2000; send(soundOn ? "unMute" : "mute"); };
+    const apply = () => { quietUntil = Date.now() + 2000; send(soundOn && !soundBlocked ? "unMute" : "mute"); };
     // 映像が実際に動き出した時点でも、もう一度「音あり」に合わせる（途中の音消しと入れ違いになっても戻す）
     if (first && soundOn) apply();
     if (d.type === "onStateChange") paused = d.value === 2;
@@ -623,7 +627,7 @@ select.fl option{background:#111;color:#fff}
       // 音ありにしたせいでブラウザに止められたら、もう一度再生 → それでもだめなら今回だけ音なしで再生
       retries++;
       if (retries === 1) send("play");
-      else if (retries === 2) { quietUntil = Date.now() + 2000; send("mute"); send("play"); }
+      else if (retries === 2) { quietUntil = Date.now() + 2000; send("mute"); send("play"); soundBlocked = true; setSound(false, true); }
     }
     else if (d.type === "onMute") {
       // プレーヤーのスピーカーを押して変えたときも覚える（こちらから切り替えた直後の通知は無視）
