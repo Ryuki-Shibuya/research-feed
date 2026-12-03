@@ -294,7 +294,7 @@ select.fl option{background:#111;color:#fff}
   const plain = s => (s || "").replace(/^[^\p{L}\p{N}]+/u, "");  // 先頭の絵文字を外す
   // 日本語のコメントが多い動画は、海外と判定されていても日本のコンテンツとして扱う
   const jpCom = v => v.c_lang === "🇯🇵日本語多め";
-  const isOv = v => v.region === "🌏海外" && !jpCom(v);
+  const isOv = v => v.region !== "🇯🇵日本" && !jpCom(v);  // 不明は日本に入れない
 
   let toastT;
   function toast(msg){ const t = $("#toast"); t.textContent = msg; t.classList.add("on"); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("on"), 1400); }
@@ -429,7 +429,7 @@ select.fl option{background:#111;color:#fff}
     const cm = v.cm || [];
     $("#sheetNote").textContent = cm.length ? cm.length + "件・いいねが多い順" : "";
     if (!cm.length) {
-      const li = el("li", "none", "この動画のコメントはまだ取れていません。毎晩、順番に取りに行っています。");
+      const li = el("li", "none", "この動画のコメントはまだ取れていません。見つけた動画から順番に、裏で取りに行っています。");
       if (safe(v.url)) { const a = el("a", "", "TikTokで見る"); a.href = v.url; a.target = "_blank"; a.rel = "noopener"; li.append(el("br"), a); }
       ol.append(li);
     }
