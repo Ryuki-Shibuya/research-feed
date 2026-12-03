@@ -245,6 +245,7 @@ select.fl option{background:#111;color:#fff}
     <button class="fl" data-f="m100" data-v="1" aria-pressed="false">100万回以上</button>
     <button class="fl" data-f="hot" data-v="1" aria-pressed="false" title="同じ音源のバズ動画が3本以上">バズ音源🎧</button>
     <button class="fl" data-f="jpc" data-v="1" aria-pressed="false">日本語コメント多め</button>
+    <button class="fl" data-f="nv" data-v="1" aria-pressed="false">言葉なしで伝わる</button>
     <span class="sep"></span>
     <select class="fl" id="genre" aria-label="ジャンル"><option value="">ジャンル</option></select>
     <select class="fl" id="days" aria-label="期間"><option value="14">14日以内</option><option value="7">7日以内</option><option value="3">3日以内</option></select>
@@ -268,7 +269,7 @@ select.fl option{background:#111;color:#fff}
     set(k, s){ try { localStorage.setItem(k, JSON.stringify([...s])); } catch {} }
   };
   const seen = store.get("bf_seen"), saved = store.get("bf_saved");
-  const f = { view: "unseen", region: "all", m100: false, hot: false, jpc: false, genre: "", days: 14, music: "", sort: "found" };
+  const f = { view: "unseen", region: "all", m100: false, hot: false, jpc: false, nv: false, genre: "", days: 14, music: "", sort: "found" };
   let all = [], list = [], sounds = [], slides = [], cur = -1, io;
 
   // 線のアイコン（絵文字は使わない）
@@ -311,6 +312,7 @@ select.fl option{background:#111;color:#fff}
       (f.region === "all" || (f.region === "jp" ? !isOv(v) : isOv(v))) &&
       (!f.m100 || v.plays >= 1e6) && (!f.hot || v.music_count >= 3) &&
       (!f.jpc || v.c_lang === "🇯🇵日本語多め") &&
+      (!f.nv || v.nv === true) &&
       (!f.genre || (v.genre || []).includes(f.genre)) &&
       (!f.music || v.music_id === f.music));
     // 並び順。データは「見つけた順」で届くので、それ以外のときだけ並べ替える（伸びが分からない動画は後ろへ）
@@ -382,6 +384,7 @@ select.fl option{background:#111;color:#fff}
     const bits = [md(v.posted) + "投稿"];
     if (jpCom(v) && v.region !== "🇯🇵日本") bits.push("日本（コメントから判定）");
     else if (v.region && v.region !== "不明") bits.push(plain(v.region));
+    if (v.nv) bits.push("言葉なしOK");
     if (v.c_jp != null) bits.push("日本語コメ" + Math.round(v.c_jp * 100) + "%");
     sub.append(bits.join(" · "));
     if ((v.genre || []).length) { sub.append(" · "); sub.append(el("b", "", v.genre.join(" / "))); }
@@ -689,7 +692,7 @@ select.fl option{background:#111;color:#fff}
     $("#genre").classList.toggle("on", !!f.genre);
     $("#days").classList.toggle("on", f.days !== 14);
     $("#sort").classList.toggle("on", f.sort !== "found");
-    $("#fbtn").classList.toggle("on", f.region !== "all" || f.m100 || f.hot || f.jpc || !!f.genre || f.days !== 14 || f.sort !== "found");
+    $("#fbtn").classList.toggle("on", f.region !== "all" || f.m100 || f.hot || f.jpc || f.nv || !!f.genre || f.days !== 14 || f.sort !== "found");
   }
   const save = () => { try { localStorage.setItem("bf_filters", JSON.stringify(f)); } catch {} };
   function setFilter(k, v){ f[k] = v; syncUI(); save(); applyFilters(); }
