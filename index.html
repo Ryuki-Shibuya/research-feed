@@ -369,7 +369,12 @@ select.fl option{background:#111;color:#fff}
     else st.append(el("div", "noimg", v.name));
     // 透明なタッチ受け：動画の上でもスワイプでき、タップで一時停止／再生
     const tap = el("div", "tap");
-    tap.addEventListener("click", () => { if (+s.dataset.i !== cur || !activeFrame) return; send(paused ? "play" : "pause"); });
+    tap.addEventListener("click", () => {
+      if (+s.dataset.i !== cur || !activeFrame) return;
+      // iPhoneに音を止められていた1本は、タップで音を出す（一時停止はしない）
+      if (activeFrame._osMuted && soundOn) { activeFrame._osMuted = false; quietUntil = Date.now() + 1500; send("unMute"); send("play"); return; }
+      send(paused ? "play" : "pause");
+    });
     st.append(tap, el("div", "spin"));
     s.append(st);
 
@@ -481,9 +486,10 @@ select.fl option{background:#111;color:#fff}
   let playT, loadT, activeFrame = null;
   let soundOn = false, quietUntil = 0, started = 0, retries = 0, paused = false;
   try { soundOn = localStorage.getItem("bf_sound") === "1"; } catch {}
-  // iPhone・iPad では、画面に触れていないときに音を出そうとすると再生ごと止められる。
-  // そこで次の動画は必ず音なしで自動再生し、音は1本ずつ音ボタンで出してもらう（止まったままになるのを防ぐ）
-  let soundBlocked = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  // iPhone・iPad では、画面に触れていないときに音を出そうとすると再生ごと止められることがある。
+  // 「音あり」の設定は保ったまま、次の動画でも音ありを試す。止められたらその1本だけ音なしで再生し、画面をタップすれば音が出る
+  const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const soundBlocked = false;
 
   function focusSlide(i){
     if (i === cur || !slides[i]) return;
@@ -537,7 +543,6 @@ select.fl option{background:#111;color:#fff}
     if (!fr) fr = makeFrame(i);
     if (!fr) return;
     activeFrame = fr; retries = 0; started = 0;
-    if (soundBlocked && soundOn) setSound(false, true);  // 新しい動画は音なしから
     if (fr._ready) {  // 先読み済み：頭からすぐ再生
       if (fr._pre) postTo(fr, "seekTo", 0);
       sendTo(fr, "play"); st.classList.remove("loading");
@@ -596,7 +601,7 @@ select.fl option{background:#111;color:#fff}
     soundOn = on;
     try { localStorage.setItem("bf_sound", on ? "1" : "0"); } catch {}
     document.querySelectorAll(".act.snd").forEach(b => { b.innerHTML = svg(on ? "soundOn" : "soundOff"); b.append(el("span", "l", on ? "音あり" : "音なし")); b.setAttribute("aria-label", on ? "音を消す" : "音を出す"); });
-    if (!fromPlayer) { quietUntil = Date.now() + 1500; send(on ? "unMute" : "mute"); }
+    if (!fromPlayer) { if (activeFrame) activeFrame._osMuted = false; quietUntil = Date.now() + 1500; send(on ? "unMute" : "mute"); }
   }
   window.addEventListener("message", e => {
     if (e.origin !== "https://www.tiktok.com") return;
@@ -624,7 +629,7 @@ select.fl option{background:#111;color:#fff}
     const st = slides[cur]?.querySelector(".stage");
     if (isErr) { dropFrame(cur); if (st) fail(st, list[cur], "この動画はTikTok側で見られなくなっています（削除・非公開など）"); return; }
     if (first) { st?.classList.remove("loading"); showActive(); preloadNext(); }
-    const apply = () => { quietUntil = Date.now() + 2000; send(soundOn && !soundBlocked ? "unMute" : "mute"); };
+    const apply = () => { quietUntil = Date.now() + 2000; send(soundOn && !fr._osMuted ? "unMute" : "mute"); };
     // 映像が実際に動き出した時点でも、もう一度「音あり」に合わせる（途中の音消しと入れ違いになっても戻す）
     if (first && soundOn) apply();
     if (d.type === "onStateChange") paused = d.value === 2;
@@ -638,13 +643,21 @@ select.fl option{background:#111;color:#fff}
     }
     else if (d.type === "onStateChange" && d.value === 2 && soundOn && started && Date.now() - started < 6000) {
       // 音ありにしたせいでブラウザに止められたら、もう一度再生 → それでもだめなら今回だけ音なしで再生
+      // iPhoneでは待っても変わらないので、1回目ですぐ音なしに切り替える（「音あり」の設定は次の動画のために残す）
       retries++;
-      if (retries === 1) send("play");
-      else if (retries === 2) { quietUntil = Date.now() + 2000; send("mute"); send("play"); soundBlocked = true; setSound(false, true); }
+      if (retries === 1 && !isIOS) send("play");
+      else if (!fr._osMuted) {
+        quietUntil = Date.now() + 2000; send("mute"); send("play"); fr._osMuted = true;
+        toast("画面をタップすると音が出ます");
+      }
     }
     else if (d.type === "onMute") {
       // プレーヤーのスピーカーを押して変えたときも覚える（こちらから切り替えた直後の通知は無視）
-      if (started && Date.now() > quietUntil) setSound(!d.value, true);
+      // 再生が始まってすぐの音消しは、iPhone側が勝手に消したもの。設定は「音あり」のまま、この1本だけ音なしにする
+      if (d.value && soundOn && started && Date.now() - started < 4000) {
+        if (!fr._osMuted) { fr._osMuted = true; toast("画面をタップすると音が出ます"); }
+      }
+      else if (started && Date.now() > quietUntil) setSound(!d.value, true);
     }
   });
 
