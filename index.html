@@ -372,7 +372,7 @@ select.fl option{background:#111;color:#fff}
     tap.addEventListener("click", () => {
       if (+s.dataset.i !== cur || !activeFrame) return;
       // iPhoneに音を止められていた1本は、タップで音を出す（一時停止はしない）
-      if (activeFrame._osMuted && soundOn) { activeFrame._osMuted = false; quietUntil = Date.now() + 1500; send("unMute"); send("play"); return; }
+      if (tapUnmute()) return;
       send(paused ? "play" : "pause");
     });
     st.append(tap, el("div", "spin"));
@@ -411,7 +411,7 @@ select.fl option{background:#111;color:#fff}
 
     const acts = el("div", "acts");
     const snd = act(soundOn ? "soundOn" : "soundOff", soundOn ? "音あり" : "音なし", "snd");
-    snd.onclick = () => setSound(!soundOn);
+    snd.onclick = () => { if (!tapUnmute()) setSound(!soundOn); };
     const sv = act("save", saved.has(v.id) ? "保存済み" : "保存", "save" + (saved.has(v.id) ? " on" : ""));
     sv.onclick = () => toggleSave(v, sv);
     const cmN = (v.cm || []).length;
@@ -482,9 +482,8 @@ select.fl option{background:#111;color:#fff}
   // 実際に再生が始まるまでは透明にして、冒頭スクショを見せておく。
   const frames = new Map();  // スライド番号 → プレーヤー（今の1本＋先読みの分）
   // 先読みはしない：TikTokは同じページで複数のプレーヤーを同時に準備させると互いに止まってしまうため（測定で確認）
-  // 例外：iPhoneで「音あり」のときだけ次の1本を先読みしておき、スワイプで指を離した瞬間に音を出す
-  //（iPhoneは指が触れている瞬間にしか音を許さないため。読み込みが終わってからでは間に合わない）
-  const preloadN = () => (isIOS && soundOn ? 1 : 0);
+  // iPhoneはスワイプでは音を許さない（タップだけ）。先読みしてスワイプの瞬間に音を出す方法も実機で効かなかった
+  const preloadN = () => 0;
   let playT, loadT, activeFrame = null;
   let soundOn = false, quietUntil = 0, started = 0, retries = 0, paused = false;
   try { soundOn = localStorage.getItem("bf_sound") === "1"; } catch {}
@@ -545,6 +544,8 @@ select.fl option{background:#111;color:#fff}
     if (!fr) fr = makeFrame(i);
     if (!fr) return;
     activeFrame = fr; retries = 0; started = 0;
+    if (isIOS && soundOn && !fr._unlocked) { fr._osMuted = true; showSnd(false); toast("タップで音が出ます"); }
+    else showSnd(soundOn);
     if (fr._ready) {  // 先読み済み：頭からすぐ再生
       if (fr._pre && !fr._unlocked) postTo(fr, "seekTo", 0);
       sendTo(fr, "play"); st.classList.remove("loading");
@@ -604,6 +605,16 @@ select.fl option{background:#111;color:#fff}
     if (!isIOS || !soundOn || i === cur || !fr || !fr._ready) return;
     fr._unlocked = true; postTo(fr, "seekTo", 0); sendTo(fr, "unMute"); sendTo(fr, "play");
   }
+  // iPhoneで音を止められている1本は、設定が「音あり」でもボタンは「音なし」と出す（実際の音と見た目を合わせる）
+  function showSnd(on){
+    document.querySelectorAll(".act.snd").forEach(b => { b.innerHTML = svg(on ? "soundOn" : "soundOff"); b.append(el("span", "l", on ? "音あり" : "音なし")); b.setAttribute("aria-label", on ? "音を消す" : "音を出す"); });
+  }
+  // iPhoneで止められていた1本の音を、タップ（指が触れている瞬間）で出す
+  function tapUnmute(){
+    if (!activeFrame || !activeFrame._osMuted || !soundOn) return false;
+    activeFrame._osMuted = false; quietUntil = Date.now() + 1500; send("unMute"); send("play"); showSnd(true);
+    return true;
+  }
   function setSound(on, fromPlayer){
     soundOn = on;
     try { localStorage.setItem("bf_sound", on ? "1" : "0"); } catch {}
@@ -655,15 +666,15 @@ select.fl option{background:#111;color:#fff}
       retries++;
       if (retries === 1 && !isIOS) send("play");
       else if (!fr._osMuted) {
-        quietUntil = Date.now() + 2000; send("mute"); send("play"); fr._osMuted = true;
-        toast("画面をタップすると音が出ます");
+        quietUntil = Date.now() + 2000; send("mute"); send("play"); fr._osMuted = true; showSnd(false);
+        toast("タップで音が出ます");
       }
     }
     else if (d.type === "onMute") {
       // プレーヤーのスピーカーを押して変えたときも覚える（こちらから切り替えた直後の通知は無視）
       // 再生が始まってすぐの音消しは、iPhone側が勝手に消したもの。設定は「音あり」のまま、この1本だけ音なしにする
       if (d.value && soundOn && started && Date.now() - started < 4000) {
-        if (!fr._osMuted) { fr._osMuted = true; toast("画面をタップすると音が出ます"); }
+        if (!fr._osMuted) { fr._osMuted = true; showSnd(false); toast("タップで音が出ます"); }
       }
       else if (started && Date.now() > quietUntil) setSound(!d.value, true);
     }
