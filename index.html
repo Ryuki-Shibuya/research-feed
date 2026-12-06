@@ -10,6 +10,10 @@
 <link rel="icon" href="favicon-32.png" type="image/png" sizes="32x32">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="apple-mobile-web-app-title" content="リサーチ">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="preconnect" href="https://www.tiktok.com">
 <link rel="dns-prefetch" href="https://www.tiktok.com">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -32,6 +36,8 @@ a{color:inherit;text-decoration:none}
 :focus-visible{outline:1px solid var(--fg);outline-offset:2px}
 svg.i{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 body{display:flex;flex-direction:column}
+/* ホーム画面から開いたとき（アプリ表示）だけ：画面全体が引っぱられて動かないようにする */
+@media (display-mode: standalone){html,body{overscroll-behavior:none}}
 
 /* ── 上：表示の切り替えと絞り込み ── */
 .top{flex:none;padding:calc(env(safe-area-inset-top,0px) + 8px) var(--gut) 0;border-bottom:1px solid var(--line);background:var(--bg)}
@@ -721,6 +727,15 @@ select.fl option{background:#111;color:#fff}
   });
   // 画面の向きや大きさが変わったら、今の1本の位置に合わせ直す
   let rz; addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(() => { if (slides[cur]) feed.scrollTop = slides[cur].offsetTop; }, 150); });
+
+  // ホーム画面から開いたアプリ表示では再読み込みボタンが無いので、30分以上たってから戻ってきたら最新に読み直す
+  if (matchMedia("(display-mode: standalone)").matches || navigator.standalone) {
+    let hiddenAt = 0;
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) hiddenAt = Date.now();
+      else if (hiddenAt && Date.now() - hiddenAt > 30 * 60 * 1000) location.reload();
+    });
+  }
 
   fetch("data.json?t=" + Date.now()).then(r => r.json()).then(d => {
     all = d.videos || []; sounds = d.sounds || [];
