@@ -542,6 +542,8 @@ select.fl option{background:#111;color:#fff}
     const st = s.querySelector(".stage"); st.querySelector(".msg")?.remove();
     let fr = frames.get(i);
     if (fr && fr._err) { dropFrame(i); return fail(st, v, "この動画はTikTok側で見られなくなっています（削除・非公開など）"); }
+    // 先読みが画面外で止まったまま（準備が終わっていない）なら捨てて読み込み直す。そのまま使うと再生されないことがあるため
+    if (fr && fr._pre && !fr._ready) { dbg("先読み" + i + " 未完了→読み込み直し"); dropFrame(i); fr = null; }
     if (!fr) fr = makeFrame(i);
     if (!fr) return;
     activeFrame = fr; retries = 0; started = 0;
