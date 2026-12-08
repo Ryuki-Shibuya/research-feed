@@ -543,7 +543,8 @@ select.fl option{background:#111;color:#fff}
     let fr = frames.get(i);
     if (fr && fr._err) { dropFrame(i); return fail(st, v, "この動画はTikTok側で見られなくなっています（削除・非公開など）"); }
     // 先読みが画面外で止まったまま（準備が終わっていない）なら捨てて読み込み直す。そのまま使うと再生されないことがあるため
-    if (fr && fr._pre && !fr._ready) { dbg("先読み" + i + " 未完了→読み込み直し"); dropFrame(i); fr = null; }
+    // （タップで音の許可をもらってある1本だけは、2.5秒待ってみる。だめなら下の処理で読み込み直す）
+    if (fr && fr._pre && !fr._ready && !fr._unlocked) { dbg("先読み" + i + " 未完了→読み込み直し"); dropFrame(i); fr = null; }
     if (!fr) fr = makeFrame(i);
     if (!fr) return;
     activeFrame = fr; retries = 0; started = 0;
@@ -560,7 +561,7 @@ select.fl option{background:#111;color:#fff}
       const kick = () => { if (activeFrame !== fr || fr._ready || (started && !soundBlocked)) return; if (fr._ok) { quietUntil = Date.now() + 2000; sendTo(fr, "mute"); sendTo(fr, "play"); } fr._kick = setTimeout(kick, 1500); };
       clearTimeout(fr._kick); kick();
     }
-    fr._pre = false;
+    fr._wasPre = fr._pre; fr._pre = false;
     showActive();
     if (fr._ready) preloadNext();
     // 4秒たっても始まらなければ、TikTok側の読み込み制限の可能性。お知らせを出して、5秒後に1回だけ読み込み直す
@@ -574,7 +575,7 @@ select.fl option{background:#111;color:#fff}
     };
     loadT = setTimeout(() => {
       if (activeFrame !== fr || fr._ready) return;
-      if (!fr._msg && (fr._tries || 0) < 2) {
+      if ((!fr._msg || fr._wasPre) && (fr._tries || 0) < 2) {
         const n = (fr._tries || 0) + 1;
         dropFrame(i);
         const nf = makeFrame(i); if (!nf) return;
