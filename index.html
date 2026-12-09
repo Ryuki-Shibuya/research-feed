@@ -877,6 +877,7 @@ select.fl option{background:#111;color:#fff}
     $("#updated").textContent = d.updated ? md(d.updated) + " " + d.updated.slice(11, 16) + " 更新" : "";
     [...new Set(all.flatMap(v => v.genre || []))].sort().forEach(g => { const o = el("option", "", g); o.value = g; $("#genre").append(o); });
     try { Object.assign(f, JSON.parse(localStorage.getItem("bf_filters") || "{}")); } catch {}
+    if (location.hash === "#kikaku") f.view = "kikaku";  // 管理画面の「バズフィードで中身を見る」から開いたとき
     $("#genre").value = f.genre; $("#days").value = String(f.days);
     if (![...$("#sort").options].some(o => o.value === f.sort)) f.sort = "found";
     $("#sort").value = f.sort;
