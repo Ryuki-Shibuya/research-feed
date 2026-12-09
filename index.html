@@ -44,6 +44,8 @@ body{display:flex;flex-direction:column}
 .tabs{display:flex;align-items:flex-end;gap:20px;height:34px}
 .tab{color:var(--dim);font-size:15px;font-weight:700;height:100%;display:flex;align-items:center;position:relative}
 .tab[aria-pressed="true"]{color:var(--fg)}
+.tab{white-space:nowrap;flex:none}
+@media (max-width:430px){.tabs{gap:14px}}
 .tab[aria-pressed="true"]::after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;background:var(--fg)}
 .meta{margin-left:auto;align-self:center;text-align:right;font-size:11px;line-height:1.35;color:var(--dim);font-variant-numeric:tabular-nums;white-space:nowrap}
 .meta b{color:var(--fg);font-weight:500}
@@ -102,6 +104,15 @@ select.fl option{background:#111;color:#fff}
 .music .t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .music .c{flex:none;font-size:10.5px;font-weight:700;color:var(--bg);background:var(--fg);padding:1px 5px;border-radius:2px}
 .music.link{cursor:pointer}
+/* 企画タブ：企画者のメモ */
+.kk{margin-top:7px;padding:8px 10px;border:1px solid var(--line);border-radius:6px;cursor:pointer;min-width:0}
+.kk .kt{display:block;font-size:13.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kk .kw{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:12px;color:var(--muted);line-height:1.5;margin-top:2px}
+.kk .kc{display:inline-block;font-size:10.5px;font-weight:700;padding:1px 5px;border-radius:2px;margin-top:5px;border:1px solid var(--line);color:var(--muted)}
+.kk .kc.ok{color:var(--bg);background:var(--fg);border-color:var(--fg)}
+.sheet li.memo{display:block}
+.sheet li.memo h3{margin:0 0 4px;font-size:12px;color:var(--dim);font-weight:700}
+.sheet li.memo p{white-space:pre-wrap}
 .music.link .t{text-decoration:underline;text-decoration-color:var(--dim);text-underline-offset:3px}
 
 /* 操作ボタン：スマホはアイコン＋下に小さく文字、等幅で横一列 */
@@ -140,7 +151,7 @@ select.fl option{background:#111;color:#fff}
   .info{position:absolute;left:0;right:0;bottom:0;z-index:5;pointer-events:none;
     padding:72px 78px calc(env(safe-area-inset-bottom,0px) + 16px) var(--gut);
     background:linear-gradient(rgba(0,0,0,0),rgba(0,0,0,.62));--muted:rgba(255,255,255,.82)}
-  .info .who,.info .music.link,.info .acts{pointer-events:auto}
+  .info .who,.info .music.link,.info .acts,.info .kk{pointer-events:auto}
   .who .fo{color:rgba(255,255,255,.7)}
   .stat{margin-top:8px} .stat .n{font-size:20px} .stat .up{border-color:rgba(255,255,255,.35)}
   .desc{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin-top:6px;font-size:13px;line-height:1.5;word-break:break-word}
@@ -239,6 +250,7 @@ select.fl option{background:#111;color:#fff}
     <button class="tab" data-f="view" data-v="all" aria-pressed="false">すべて</button>
     <button class="tab" data-f="view" data-v="saved" aria-pressed="false">保存</button>
     <button class="tab" data-f="view" data-v="sounds" aria-pressed="false">音源</button>
+    <button class="tab" data-f="view" data-v="kikaku" aria-pressed="false">企画</button>
     <div class="meta"><span id="count"></span><br><span id="updated"></span></div>
     <button class="fbtn" id="fbtn" aria-label="並び順と絞り込み" aria-expanded="false"></button>
   </div>
@@ -262,7 +274,7 @@ select.fl option{background:#111;color:#fff}
 <div class="navcol"><button id="prev" aria-label="前の動画"></button><button id="next" aria-label="次の動画"></button></div>
 <div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-label="コメント">
   <div class="scrim"></div>
-  <div class="panel"><div class="grab"></div><header><b>コメント</b><small id="sheetNote"></small><button id="sheetClose">閉じる</button></header><ol id="sheetList"></ol></div>
+  <div class="panel"><div class="grab"></div><header><b id="sheetTitle">コメント</b><small id="sheetNote"></small><button id="sheetClose">閉じる</button></header><ol id="sheetList"></ol></div>
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
@@ -276,7 +288,7 @@ select.fl option{background:#111;color:#fff}
   };
   const seen = store.get("bf_seen"), saved = store.get("bf_saved");
   const f = { view: "unseen", region: "all", m100: false, hot: false, jpc: false, nv: false, genre: "", days: 14, music: "", sort: "found" };
-  let all = [], list = [], sounds = [], slides = [], cur = -1, io;
+  let all = [], list = [], sounds = [], kikaku = [], slides = [], cur = -1, io;
 
   // 線のアイコン（絵文字は使わない）
   const ICON = {
@@ -308,6 +320,14 @@ select.fl option{background:#111;color:#fff}
 
   function applyFilters(){
     if (f.view === "sounds") return renderSounds();
+    if (f.view === "kikaku") {
+      // 企画者からの提出：絞り込みは使わず、提出の新しい順（並び順だけは効かせる）
+      $("#chip").classList.remove("on");
+      list = kikaku.slice();
+      const kk = { posted: v => +new Date(v.posted) || 0, plays: v => +v.plays || 0, likes: v => +v.likes || 0 }[f.sort];
+      if (kk) list.sort((a, b) => kk(b) - kk(a));
+      return render();
+    }
     const mc = $("#chip"), mv = f.music && all.find(v => v.music_id === f.music);
     mc.classList.toggle("on", !!mv);
     if (mv) $("#chipText").textContent = "音源：" + (mv.music || "オリジナル楽曲");
@@ -386,6 +406,15 @@ select.fl option{background:#111;color:#fff}
     if (v.followers) who.append(el("span", "fo", "フォロワー" + man(v.followers)));
     info.append(who);
 
+    if (v.k) {
+      const k = el("div", "kk"); k.title = "企画メモを全部見る";
+      k.append(el("span", "kt", v.k.title));
+      if (v.k.why) k.append(el("span", "kw", v.k.why));
+      if (v.k.check) k.append(el("span", "kc" + (v.k.check.startsWith("○") ? " ok" : ""), v.k.check));
+      k.onclick = () => openMemo(v);
+      info.append(k);
+    }
+
     const [n, unit] = num(v.plays);
     const stat = el("div", "stat"); stat.append(el("span", "n", n), el("span", "u", unit));
     if (v.g24 >= 1e4) stat.append(el("span", "up", "1日で+" + man(v.g24)));
@@ -393,6 +422,7 @@ select.fl option{background:#111;color:#fff}
 
     const sub = el("div", "sub");
     const bits = [md(v.posted) + "投稿"];
+    if (v.k) bits.push(md(v.found) + "提出");
     if (jpCom(v) && v.region !== "🇯🇵日本") bits.push("日本（コメントから判定）");
     else if (v.region && v.region !== "不明") bits.push(plain(v.region));
     if (v.nv) bits.push("言葉なしOK");
@@ -415,7 +445,7 @@ select.fl option{background:#111;color:#fff}
     const sv = act("save", saved.has(v.id) ? "保存済み" : "保存", "save" + (saved.has(v.id) ? " on" : ""));
     sv.onclick = () => toggleSave(v, sv);
     const cmN = (v.cm || []).length;
-    const cb = act("comment", cmN ? "コメント" + cmN : "コメント");
+    const cb = act("comment", v.k ? "メモ" : cmN ? "コメント" + cmN : "コメント");
     cb.onclick = () => openComments(v);
     acts.append(snd, sv, cb,
       act("user", "プロフ", "", "https://www.tiktok.com/@" + encodeURIComponent(v.uid)),
@@ -438,7 +468,20 @@ select.fl option{background:#111;color:#fff}
   }
 
   const sheet = $("#sheet");
+  // 企画タブ：企画者のメモ（タイトル・なぜバズっているか・バズった流れ）を全文で
+  function openMemo(v){
+    const ol = $("#sheetList"); ol.textContent = "";
+    $("#sheetTitle").textContent = "企画メモ";
+    $("#sheetNote").textContent = md(v.found) + "提出";
+    [["タイトル", v.k.title], ["自動チェック", v.k.check], ["なぜバズっているか", v.k.why], ["このトレンドがバズった流れ", v.k.flow]].forEach(([h, t]) => {
+      if (!t) return;
+      const li = el("li", "memo"); li.append(el("h3", "", h), el("p", "", t)); ol.append(li);
+    });
+    sheet.classList.add("open"); ol.scrollTop = 0;
+  }
   function openComments(v){
+    if (v.k) return openMemo(v);
+    $("#sheetTitle").textContent = "コメント";
     const ol = $("#sheetList"); ol.textContent = "";
     const cm = v.cm || [];
     $("#sheetNote").textContent = cm.length ? cm.length + "件・いいねが多い順" : "";
@@ -467,8 +510,9 @@ select.fl option{background:#111;color:#fff}
     stop(); [...frames.keys()].forEach(dropFrame); feed.textContent = ""; cur = -1;
     slides = list.map((v, i) => { const s = el("section", "slide"); s.dataset.i = i; feed.append(s); return s; });
     const end = el("section", "end"); const box = el("div");
-    box.append(el("h2", "", list.length ? "ここまでです" : (f.view === "unseen" ? "この条件の動画はすべて見ました" : "該当する動画がありません")));
-    box.append(el("p", "", "1時間ごとに新しい動画が追加されます"));
+    const kv = f.view === "kikaku";
+    box.append(el("h2", "", list.length ? "ここまでです" : kv ? "企画者からの提出はまだありません" : (f.view === "unseen" ? "この条件の動画はすべて見ました" : "該当する動画がありません")));
+    box.append(el("p", "", kv ? "企画者コミュニティから提出された動画（直近14日）。1時間ごとに追加されます" : "1時間ごとに新しい動画が追加されます"));
     if (f.view === "unseen") { const b = el("button", "", "見た動画も表示する"); b.onclick = () => setFilter("view", "all"); box.append(b); }
     end.append(box); feed.append(end);
     feed.scrollTop = 0;
@@ -803,7 +847,7 @@ select.fl option{background:#111;color:#fff}
   }
 
   fetch("data.json?t=" + Date.now()).then(r => r.json()).then(d => {
-    all = d.videos || []; sounds = d.sounds || [];
+    all = d.videos || []; sounds = d.sounds || []; kikaku = d.kikaku || [];
     $("#updated").textContent = d.updated ? md(d.updated) + " " + d.updated.slice(11, 16) + " 更新" : "";
     [...new Set(all.flatMap(v => v.genre || []))].sort().forEach(g => { const o = el("option", "", g); o.value = g; $("#genre").append(o); });
     try { Object.assign(f, JSON.parse(localStorage.getItem("bf_filters") || "{}")); } catch {}
