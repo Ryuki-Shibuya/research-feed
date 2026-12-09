@@ -60,6 +60,10 @@ select.fl option{background:#111;color:#fff}
 .sep{flex:none;width:1px;height:14px;background:var(--line);margin:0 2px}
 .chip{display:none;align-items:center;gap:10px;padding:0 0 10px;font-size:12px}
 .chip.on{display:flex}
+/* 企画者タブ：トレンド／案件名の絞り込み（複数選べる） */
+.kf{display:none;gap:6px;overflow-x:auto;scrollbar-width:none;padding:0 var(--gut) 10px;margin:0 calc(-1 * var(--gut))}
+.kf::-webkit-scrollbar{display:none}
+.kf.on{display:flex}
 .chip svg{width:14px;height:14px;fill:currentColor;flex:none}
 .chip span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .chip button{flex:none;color:var(--muted);font-size:12px;text-decoration:underline;text-underline-offset:3px}
@@ -106,6 +110,7 @@ select.fl option{background:#111;color:#fff}
 .music.link{cursor:pointer}
 /* 企画タブ：企画者のメモ */
 .kk{margin-top:7px;padding:8px 10px;border:1px solid var(--line);border-radius:6px;cursor:pointer;min-width:0}
+.kk .kn{display:inline-block;font-size:10.5px;font-weight:700;color:var(--muted);margin-bottom:2px}
 .kk .kt{display:block;font-size:13.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .kk .kw{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:12px;color:var(--muted);line-height:1.5;margin-top:2px}
 .kk .kc{display:inline-block;font-size:10.5px;font-weight:700;padding:1px 5px;border-radius:2px;margin-top:5px;border:1px solid var(--line);color:var(--muted)}
@@ -269,6 +274,7 @@ select.fl option{background:#111;color:#fff}
     <select class="fl" id="days" aria-label="期間"><option value="14">14日以内</option><option value="7">7日以内</option><option value="3">3日以内</option></select>
   </div>
   <div class="chip" id="chip"><svg viewBox="0 0 24 24"><path d="M9 18V5.5l11-2V16h-2V6.2l-7 1.3V18z"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/></svg><span id="chipText"></span><button id="chipClear">解除</button></div>
+  <div class="kf" id="kf" role="toolbar" aria-label="企画者の提出の種類"></div>
 </header>
 <main id="feed" tabindex="-1"><div class="loading">読み込み中</div></main>
 <div class="navcol"><button id="prev" aria-label="前の動画"></button><button id="next" aria-label="次の動画"></button></div>
@@ -287,7 +293,7 @@ select.fl option{background:#111;color:#fff}
     set(k, s){ try { localStorage.setItem(k, JSON.stringify([...s])); } catch {} }
   };
   const seen = store.get("bf_seen"), saved = store.get("bf_saved");
-  const f = { view: "unseen", region: "all", m100: false, hot: false, jpc: false, nv: false, genre: "", days: 14, music: "", sort: "found" };
+  const f = { view: "unseen", region: "all", m100: false, hot: false, jpc: false, nv: false, genre: "", days: 14, music: "", sort: "found", kinds: [] };
   let all = [], list = [], sounds = [], kikaku = [], slides = [], cur = -1, io;
 
   // 線のアイコン（絵文字は使わない）
@@ -319,11 +325,14 @@ select.fl option{background:#111;color:#fff}
   function toast(msg){ const t = $("#toast"); t.textContent = msg; t.classList.add("on"); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("on"), 1400); }
 
   function applyFilters(){
+    $("#kf").classList.toggle("on", f.view === "kikaku" && kikaku.length > 0);
     if (f.view === "sounds") return renderSounds();
     if (f.view === "kikaku") {
-      // 企画者からの提出：絞り込みは使わず、提出の新しい順（並び順だけは効かせる）
+      // 企画者からの提出：上の絞り込みは使わず、「トレンド／案件名」だけで絞る（複数選べる）。並び順だけは効かせる
       $("#chip").classList.remove("on");
-      list = kikaku.slice();
+      renderKinds();
+      const ks = (f.kinds || []).filter(k => kikaku.some(v => v.k.kind === k));
+      list = kikaku.filter(v => !ks.length || ks.includes(v.k.kind));
       const kk = { posted: v => +new Date(v.posted) || 0, plays: v => +v.plays || 0, likes: v => +v.likes || 0 }[f.sort];
       if (kk) list.sort((a, b) => kk(b) - kk(a));
       return render();
@@ -346,6 +355,18 @@ select.fl option{background:#111;color:#fff}
                   g24: v => v.g24 == null ? -1 : +v.g24 }[f.sort];
     if (key) list.sort((a, b) => key(b) - key(a));
     render();
+  }
+
+  function renderKinds(){
+    const box = $("#kf"); box.textContent = "";
+    // トレンドを先頭に、案件は新しく提出があった順
+    const kinds = [...new Set(["トレンド"].filter(k => kikaku.some(v => v.k.kind === k)).concat(kikaku.map(v => v.k.kind)))];
+    const sel = (f.kinds || []).filter(k => kinds.includes(k));
+    const mk = (label, on, fn) => { const b = el("button", "fl", label); b.type = "button"; b.setAttribute("aria-pressed", on ? "true" : "false"); b.onclick = fn; box.append(b); };
+    mk("すべて", !sel.length, () => { f.kinds = []; save(); applyFilters(); });
+    kinds.forEach(k => mk(k + " " + kikaku.filter(v => v.k.kind === k).length, sel.includes(k), () => {
+      f.kinds = sel.includes(k) ? sel.filter(x => x !== k) : sel.concat(k); save(); applyFilters();
+    }));
   }
 
   // 音源タブ：2本以上で使われている音源を、直近3日に増えた本数の順に
@@ -408,6 +429,7 @@ select.fl option{background:#111;color:#fff}
 
     if (v.k) {
       const k = el("div", "kk"); k.title = "企画メモを全部見る";
+      k.append(el("span", "kn", v.k.kind === "トレンド" ? "トレンド" : "案件：" + v.k.kind));
       k.append(el("span", "kt", v.k.title));
       if (v.k.why) k.append(el("span", "kw", v.k.why));
       if (v.k.check) k.append(el("span", "kc" + (v.k.check.startsWith("○") ? " ok" : ""), v.k.check));
@@ -472,8 +494,12 @@ select.fl option{background:#111;color:#fff}
   function openMemo(v){
     const ol = $("#sheetList"); ol.textContent = "";
     $("#sheetTitle").textContent = "企画メモ";
-    $("#sheetNote").textContent = md(v.found) + "提出";
-    [["タイトル", v.k.title], ["自動チェック", v.k.check], ["なぜバズっているか", v.k.why], ["このトレンドがバズった流れ", v.k.flow]].forEach(([h, t]) => {
+    $("#sheetNote").textContent = v.k.kind + "・" + md(v.found) + "提出";
+    const rows = v.k.kind === "トレンド"
+      ? [["タイトル", v.k.title], ["自動チェック", v.k.check], ["なぜバズっているか", v.k.why], ["このトレンドがバズった流れ", v.k.flow]]
+      : [["タイトル（投稿キャプション案）", v.k.title], ["自動チェック", v.k.check], ["元ネタのアカウント・伸び", v.k.src], ["バズっている理由", v.k.why],
+         ["核と+α", v.k.core], ["対象商品", v.k.product], ["想定コメント", v.k.comments]];
+    rows.forEach(([h, t]) => {
       if (!t) return;
       const li = el("li", "memo"); li.append(el("h3", "", h), el("p", "", t)); ol.append(li);
     });
@@ -847,7 +873,7 @@ select.fl option{background:#111;color:#fff}
   }
 
   fetch("data.json?t=" + Date.now()).then(r => r.json()).then(d => {
-    all = d.videos || []; sounds = d.sounds || []; kikaku = d.kikaku || [];
+    all = d.videos || []; sounds = d.sounds || []; kikaku = (d.kikaku || []).map(v => (v.k.kind = v.k.kind || "トレンド", v));
     $("#updated").textContent = d.updated ? md(d.updated) + " " + d.updated.slice(11, 16) + " 更新" : "";
     [...new Set(all.flatMap(v => v.genre || []))].sort().forEach(g => { const o = el("option", "", g); o.value = g; $("#genre").append(o); });
     try { Object.assign(f, JSON.parse(localStorage.getItem("bf_filters") || "{}")); } catch {}
