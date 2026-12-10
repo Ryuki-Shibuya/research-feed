@@ -82,11 +82,7 @@ select.fl option{background:#111;color:#fff}
   width:max(100%,56.25cqh);height:max(100%,177.78cqw);border:0;background:#000;opacity:.01;pointer-events:none;z-index:1}
 .stage>iframe.show{opacity:1}
 .stage .tap{position:absolute;inset:0;z-index:2}
-/* まだ再生していない1本：真ん中に再生マーク。タップした1本だけTikTokから読み込む */
-.stage .pb{position:absolute;z-index:3;left:50%;top:50%;width:68px;height:68px;margin:-34px;border-radius:50%;background:rgba(0,0,0,.45);
-  display:grid;place-items:center;pointer-events:none;transition:opacity .15s}
-.stage .pb svg{width:30px;height:30px;fill:#fff;margin-left:4px}
-.stage.on .pb{opacity:0}
+
 .stage .spin{position:absolute;z-index:3;left:50%;top:50%;width:26px;height:26px;margin:-13px;border:2px solid rgba(255,255,255,.25);border-top-color:#fff;border-radius:50%;
   animation:spin .8s linear infinite;opacity:0;transition:opacity .2s .4s}
 .stage.loading .spin{opacity:1}
@@ -253,6 +249,8 @@ select.fl option{background:#111;color:#fff}
 .tile{position:relative;aspect-ratio:9/16;background:var(--raise);overflow:hidden;text-align:left;display:block;width:100%}
 @media (min-width:600px){.tile{border-radius:6px}}
 .tile img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+/* 横長の動画はTikTokと同じく切らずに、上下を黒で埋めて真ん中に置く */
+.tile img.wide,.stage>img.wide{object-fit:contain;background:#000}
 .tile .noimg{position:absolute;inset:0;display:grid;place-items:center;padding:8px;color:var(--dim);font-size:11px;text-align:center}
 .tile .ov{position:absolute;left:0;right:0;bottom:0;padding:28px 6px 6px;background:linear-gradient(transparent,rgba(0,0,0,.8));font-size:11px;line-height:1.35}
 .tile .pl{display:flex;align-items:center;gap:3px;font-size:13px;font-weight:700;font-variant-numeric:tabular-nums}
@@ -351,6 +349,8 @@ body.snd .gbtn{visibility:hidden}
     one: '<rect x="6.5" y="3.5" width="11" height="17" rx="1.5"/>',
     filter: '<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>'
   };
+  // 画像が横長なら「切らずに全体を見せる」印を付ける
+  const fitWide = im => { im.addEventListener("load", () => { if (im.naturalWidth > im.naturalHeight * 1.05) im.classList.add("wide"); }); return im; };
   const PLAY = '<svg viewBox="0 0 24 24"><path d="M7 4.5v15l12.5-7.5z"/></svg>';
   const NOTE = '<svg viewBox="0 0 24 24"><path d="M9 18V5.5l11-2V16h-2V6.2l-7 1.3V18z"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/></svg>';
   const svg = name => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICON[name]}</svg>`;
@@ -451,7 +451,7 @@ body.snd .gbtn{visibility:hidden}
     s.dataset.full = "1";
     const v = list[+s.dataset.i];
     const st = el("div", "stage");
-    if (safe(v.thumb)) { const im = el("img"); im.src = v.thumb; im.alt = ""; im.decoding = "async"; im.onerror = () => { im.remove(); st.prepend(el("div", "noimg", v.name)); }; st.append(im); }
+    if (safe(v.thumb)) { const im = fitWide(el("img")); im.src = v.thumb; im.alt = ""; im.decoding = "async"; im.onerror = () => { im.remove(); st.prepend(el("div", "noimg", v.name)); }; st.append(im); }
     else st.append(el("div", "noimg", v.name));
     // 透明なタッチ受け：動画の上でもスワイプでき、タップで一時停止／再生
     const tap = el("div", "tap");
@@ -462,8 +462,7 @@ body.snd .gbtn{visibility:hidden}
       if (tapUnmute()) return;
       send(paused ? "play" : "pause");
     });
-    const pb = el("div", "pb"); pb.innerHTML = PLAY;
-    st.append(tap, pb, el("div", "spin"));
+    st.append(tap, el("div", "spin"));
     s.append(st);
 
     const info = el("div", "info");
@@ -616,7 +615,7 @@ body.snd .gbtn{visibility:hidden}
     list.forEach((v, i) => {
       const t = el("button", "tile" + (i === cur ? " cur" : "")); t.type = "button"; t.dataset.i = i;
       t.setAttribute("aria-label", v.name + " " + man(v.plays) + "回再生");
-      if (safe(v.thumb)) { const im = el("img"); im.src = v.thumb; im.alt = ""; im.loading = "lazy"; im.decoding = "async"; im.onerror = () => { im.remove(); t.prepend(el("div", "noimg", v.name)); }; t.append(im); }
+      if (safe(v.thumb)) { const im = fitWide(el("img")); im.src = v.thumb; im.alt = ""; im.loading = "lazy"; im.decoding = "async"; im.onerror = () => { im.remove(); t.prepend(el("div", "noimg", v.name)); }; t.append(im); }
       else t.append(el("div", "noimg", v.name));
       if (v.g24 >= 1e4) t.append(el("span", "bd", "1日+" + man(v.g24)));
       else if (v.k) t.append(el("span", "bd", v.k.kind));
