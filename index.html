@@ -263,6 +263,15 @@ select.fl option{background:#111;color:#fff}
 .tile.cur{outline:2px solid var(--fg);outline-offset:-2px}
 .gend{grid-column:1/-1;text-align:center;color:var(--muted);font-size:12px;padding:24px 0}
 .gend button{display:inline-block;margin-top:12px;border:1px solid var(--line);border-radius:6px;padding:10px 18px;font-size:13px}
+/* PC：1枚ずつ大きく見せる（冒頭の画像が判断材料なので小さくしない） */
+@media (min-width:880px){
+  .grid{grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px;padding:18px 24px 48px;max-width:1700px;margin:0 auto}
+  .tile{border-radius:8px}
+  .tile .ov{padding:48px 12px 12px;font-size:13px}
+  .tile .pl{font-size:18px;gap:5px} .tile .pl svg{width:13px;height:13px}
+  .tile .bd{top:10px;left:10px;font-size:12px;padding:2px 7px}
+  .tile .sv{top:10px;right:10px;width:22px;height:22px}
+}
 body.gmode #feed{scroll-snap-type:none}
 body.gmode .navcol{display:none}
 body.snd .gbtn{visibility:hidden}
