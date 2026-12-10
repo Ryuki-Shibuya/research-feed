@@ -82,6 +82,11 @@ select.fl option{background:#111;color:#fff}
   width:max(100%,56.25cqh);height:max(100%,177.78cqw);border:0;background:#000;opacity:.01;pointer-events:none;z-index:1}
 .stage>iframe.show{opacity:1}
 .stage .tap{position:absolute;inset:0;z-index:2}
+/* まだ再生していない1本：真ん中に再生マーク。タップした1本だけTikTokから読み込む */
+.stage .pb{position:absolute;z-index:3;left:50%;top:50%;width:68px;height:68px;margin:-34px;border-radius:50%;background:rgba(0,0,0,.45);
+  display:grid;place-items:center;pointer-events:none;transition:opacity .15s}
+.stage .pb svg{width:30px;height:30px;fill:#fff;margin-left:4px}
+.stage.on .pb{opacity:0}
 .stage .spin{position:absolute;z-index:3;left:50%;top:50%;width:26px;height:26px;margin:-13px;border:2px solid rgba(255,255,255,.25);border-top-color:#fff;border-radius:50%;
   animation:spin .8s linear infinite;opacity:0;transition:opacity .2s .4s}
 .stage.loading .spin{opacity:1}
@@ -241,6 +246,29 @@ select.fl option{background:#111;color:#fff}
 .snd-row .tx i em{font-style:normal;color:var(--fg);font-weight:700}
 @media (min-width:760px){.sounds{max-width:760px;margin:0 auto;width:100%}}
 
+/* 一覧表示：サムネを並べて、気になる1本だけタップで開く */
+.gbtn{display:grid;place-items:center;width:34px;height:34px;align-self:center;flex:none;color:var(--fg);margin-left:8px}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:2px;padding:2px 0 40px}
+@media (min-width:600px){.grid{grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px;padding:12px var(--gut) 40px}}
+.tile{position:relative;aspect-ratio:9/16;background:var(--raise);overflow:hidden;text-align:left;display:block;width:100%}
+@media (min-width:600px){.tile{border-radius:6px}}
+.tile img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.tile .noimg{position:absolute;inset:0;display:grid;place-items:center;padding:8px;color:var(--dim);font-size:11px;text-align:center}
+.tile .ov{position:absolute;left:0;right:0;bottom:0;padding:28px 6px 6px;background:linear-gradient(transparent,rgba(0,0,0,.8));font-size:11px;line-height:1.35}
+.tile .pl{display:flex;align-items:center;gap:3px;font-size:13px;font-weight:700;font-variant-numeric:tabular-nums}
+.tile .pl svg{width:10px;height:10px;fill:#fff;flex:none}
+.tile .tt{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;color:rgba(255,255,255,.85);margin-top:2px;word-break:break-word}
+.tile .bd{position:absolute;top:5px;left:5px;font-size:10px;font-weight:700;background:rgba(0,0,0,.6);padding:1px 5px;border-radius:3px;font-variant-numeric:tabular-nums}
+.tile .sv{position:absolute;top:5px;right:5px;width:16px;height:16px;fill:var(--mark);stroke:none}
+.tile.cur{outline:2px solid var(--fg);outline-offset:-2px}
+.gend{grid-column:1/-1;text-align:center;color:var(--muted);font-size:12px;padding:24px 0}
+.gend button{display:inline-block;margin-top:12px;border:1px solid var(--line);border-radius:6px;padding:10px 18px;font-size:13px}
+body.gmode #feed{scroll-snap-type:none}
+body.gmode .navcol{display:none}
+body.snd .gbtn{visibility:hidden}
+@media (max-width:879px){.grid{padding-top:calc(env(safe-area-inset-top,0px) + 52px)} .gbtn{margin:0 -4px 0 4px;color:#fff}}
+@media (max-width:400px){.tabs{gap:11px} .tab{font-size:14px}}
+
 /* 一言のお知らせ */
 .toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 80px);transform:translate(-50%,8px);background:var(--fg);color:var(--bg);
   font-size:12.5px;font-weight:700;padding:9px 14px;border-radius:6px;opacity:0;pointer-events:none;transition:opacity .15s,transform .15s;z-index:60;white-space:nowrap}
@@ -257,6 +285,7 @@ select.fl option{background:#111;color:#fff}
     <button class="tab" data-f="view" data-v="sounds" aria-pressed="false">音源</button>
     <button class="tab" data-f="view" data-v="kikaku" aria-pressed="false">企画者</button>
     <div class="meta"><span id="count"></span><br><span id="updated"></span></div>
+    <button class="gbtn" id="gbtn"></button>
     <button class="fbtn" id="fbtn" aria-label="並び順と絞り込み" aria-expanded="false"></button>
   </div>
   <div class="filters" role="toolbar" aria-label="絞り込み">
@@ -295,6 +324,9 @@ select.fl option{background:#111;color:#fff}
   const seen = store.get("bf_seen"), saved = store.get("bf_saved");
   const f = { view: "unseen", region: "all", m100: false, hot: false, jpc: false, nv: false, genre: "", days: 14, music: "", sort: "found", kinds: [] };
   let all = [], list = [], sounds = [], kikaku = [], slides = [], cur = -1, io;
+  // 表示の形：one＝縦に1本ずつ／grid＝一覧
+  let mode = "one";
+  try { if (localStorage.getItem("bf_mode") === "grid") mode = "grid"; } catch {}
 
   // 線のアイコン（絵文字は使わない）
   const ICON = {
@@ -306,8 +338,11 @@ select.fl option{background:#111;color:#fff}
     soundOn: '<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/>',
     soundOff: '<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M16 9.5l5 5M21 9.5l-5 5"/>',
     up: '<path d="M6 15l6-6 6 6"/>', down: '<path d="M6 9l6 6 6-6"/>',
+    grid: '<rect x="4" y="4" width="6.5" height="6.5" rx="1"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1"/>',
+    one: '<rect x="6.5" y="3.5" width="11" height="17" rx="1.5"/>',
     filter: '<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>'
   };
+  const PLAY = '<svg viewBox="0 0 24 24"><path d="M7 4.5v15l12.5-7.5z"/></svg>';
   const NOTE = '<svg viewBox="0 0 24 24"><path d="M9 18V5.5l11-2V16h-2V6.2l-7 1.3V18z"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/></svg>';
   const svg = name => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICON[name]}</svg>`;
 
@@ -325,6 +360,7 @@ select.fl option{background:#111;color:#fff}
   function toast(msg){ const t = $("#toast"); t.textContent = msg; t.classList.add("on"); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("on"), 1400); }
 
   function applyFilters(){
+    document.body.classList.toggle("snd", f.view === "sounds");
     $("#kf").classList.toggle("on", f.view === "kikaku" && kikaku.length > 0);
     if (f.view === "sounds") return renderSounds();
     if (f.view === "kikaku") {
@@ -371,7 +407,7 @@ select.fl option{background:#111;color:#fff}
 
   // 音源タブ：2本以上で使われている音源を、直近3日に増えた本数の順に
   function renderSounds(){
-    stop(); if (io) io.disconnect(); [...frames.keys()].forEach(dropFrame);
+    stop(); if (io) io.disconnect(); if (gridIo) gridIo.disconnect(); [...frames.keys()].forEach(dropFrame);
     feed.textContent = ""; slides = []; cur = -1;
     $("#chip").classList.remove("on");
     $("#count").textContent = sounds.length + "音源";
@@ -411,12 +447,14 @@ select.fl option{background:#111;color:#fff}
     // 透明なタッチ受け：動画の上でもスワイプでき、タップで一時停止／再生
     const tap = el("div", "tap");
     tap.addEventListener("click", () => {
-      if (+s.dataset.i !== cur || !activeFrame) return;
+      if (+s.dataset.i !== cur) return;
+      if (!activeFrame) return play(cur);
       // iPhoneに音を止められていた1本は、タップで音を出す（一時停止はしない）
       if (tapUnmute()) return;
       send(paused ? "play" : "pause");
     });
-    st.append(tap, el("div", "spin"));
+    const pb = el("div", "pb"); pb.innerHTML = PLAY;
+    st.append(tap, pb, el("div", "spin"));
     s.append(st);
 
     const info = el("div", "info");
@@ -476,7 +514,7 @@ select.fl option{background:#111;color:#fff}
     acts.querySelectorAll("button.act:not(.snd):not(.save)").forEach(b => { if (!b.onclick) b.setAttribute("aria-disabled", "true"); });
     info.append(acts);
     const keys = el("div", "keys");
-    keys.innerHTML = "<kbd>↑</kbd><kbd>↓</kbd>移動　<kbd>S</kbd>保存　<kbd>C</kbd>コメント　<kbd>M</kbd>音　<kbd>O</kbd>TikTok";
+    keys.innerHTML = "<kbd>↑</kbd><kbd>↓</kbd>移動　<kbd>Space</kbd>再生　<kbd>G</kbd>一覧　<kbd>S</kbd>保存　<kbd>C</kbd>コメント　<kbd>M</kbd>音　<kbd>O</kbd>TikTok";
     info.append(keys);
     s.append(info);
   }
@@ -532,7 +570,10 @@ select.fl option{background:#111;color:#fff}
     panel.addEventListener("touchend", () => { if (y0 == null) return; panel.style.transition = ""; panel.style.transform = ""; if (dy > 90) closeSheet(); y0 = null; });
   })();
 
-  function render(){
+  function render(start = 0, autoplay){
+    document.body.classList.toggle("gmode", mode === "grid");
+    setModeBtn();
+    if (mode === "grid") return renderGrid();
     stop(); [...frames.keys()].forEach(dropFrame); feed.textContent = ""; cur = -1;
     slides = list.map((v, i) => { const s = el("section", "slide"); s.dataset.i = i; feed.append(s); return s; });
     const end = el("section", "end"); const box = el("div");
@@ -541,9 +582,62 @@ select.fl option{background:#111;color:#fff}
     box.append(el("p", "", kv ? "企画者コミュニティから提出された動画（直近14日）。1時間ごとに追加されます" : "1時間ごとに新しい動画が追加されます"));
     if (f.view === "unseen") { const b = el("button", "", "見た動画も表示する"); b.onclick = () => setFilter("view", "all"); box.append(b); }
     end.append(box); feed.append(end);
-    feed.scrollTop = 0;
-    if (slides.length) focusSlide(0); else updateMeta();
+    start = Math.min(start, Math.max(0, slides.length - 1));
+    feed.scrollTop = slides[start] ? slides[start].offsetTop : 0;
+    if (slides.length) focusSlide(start); else updateMeta();
     observe();
+    if (autoplay && slides[start]) play(start);
+  }
+
+  // 一覧：サムネを並べる。TikTokには何も読み込みに行かないので止まらない
+  let gridIo;
+  function renderGrid(){
+    stop(); if (io) io.disconnect(); if (gridIo) gridIo.disconnect();
+    [...frames.keys()].forEach(dropFrame);
+    feed.textContent = ""; slides = [];
+    $("#count").textContent = list.length + "本";
+    $("#prev").disabled = $("#next").disabled = true;
+    const g = el("div", "grid");
+    // 画面に出たタイルは「見た」にする（縦スワイプで画面に出たときと同じ扱い）
+    gridIo = new IntersectionObserver(es => es.forEach(e => {
+      if (!e.isIntersecting) return;
+      const v = list[+e.target.dataset.i]; gridIo.unobserve(e.target);
+      if (v && !seen.has(v.id)) { seen.add(v.id); store.set("bf_seen", seen); }
+    }), { root: feed, threshold: [0.6] });
+    list.forEach((v, i) => {
+      const t = el("button", "tile" + (i === cur ? " cur" : "")); t.type = "button"; t.dataset.i = i;
+      t.setAttribute("aria-label", v.name + " " + man(v.plays) + "回再生");
+      if (safe(v.thumb)) { const im = el("img"); im.src = v.thumb; im.alt = ""; im.loading = "lazy"; im.decoding = "async"; im.onerror = () => { im.remove(); t.prepend(el("div", "noimg", v.name)); }; t.append(im); }
+      else t.append(el("div", "noimg", v.name));
+      if (v.g24 >= 1e4) t.append(el("span", "bd", "1日+" + man(v.g24)));
+      else if (v.k) t.append(el("span", "bd", v.k.kind));
+      if (saved.has(v.id)) { const sv = document.createElementNS("http://www.w3.org/2000/svg", "svg"); sv.setAttribute("viewBox", "0 0 24 24"); sv.setAttribute("class", "sv"); sv.innerHTML = ICON.save; t.append(sv); }
+      const ov = el("span", "ov"); const pl = el("span", "pl"); pl.innerHTML = PLAY; pl.append(man(v.plays));
+      ov.append(pl, el("span", "tt", v.k ? v.k.title : (v.desc || v.name)));
+      t.append(ov);
+      t.onclick = () => { mode = "one"; saveMode(); render(i, true); };
+      g.append(t); gridIo.observe(t);
+    });
+    const end = el("div", "gend");
+    end.append(list.length ? "ここまでです" : f.view === "kikaku" ? "企画者からの提出はまだありません" : f.view === "unseen" ? "この条件の動画はすべて見ました" : "該当する動画がありません");
+    if (f.view === "unseen") { end.append(el("br")); const b = el("button", "", "見た動画も表示する"); b.onclick = () => setFilter("view", "all"); end.append(b); }
+    g.append(end);
+    feed.append(g);
+    const c = g.querySelector(".tile.cur");
+    if (c) c.scrollIntoView({ block: "center" }); else feed.scrollTop = 0;
+  }
+  const saveMode = () => { try { localStorage.setItem("bf_mode", mode); } catch {} };
+  function setModeBtn(){
+    const b = $("#gbtn"), g = mode === "grid";
+    b.innerHTML = svg(g ? "one" : "grid");
+    b.setAttribute("aria-label", g ? "1本ずつ表示に切り替え" : "一覧表示に切り替え");
+    b.title = g ? "1本ずつ表示" : "一覧表示";
+  }
+  function toggleMode(){
+    if (f.view === "sounds") return;
+    const at = cur;
+    if (mode === "grid") { mode = "one"; saveMode(); render(Math.max(0, at)); }
+    else { mode = "grid"; saveMode(); render(); cur = -1; }
   }
 
   // 今の1本を決める：前後の分だけ中身を作り、少し止まってから動画を読み込む
@@ -554,7 +648,8 @@ select.fl option{background:#111;color:#fff}
   // 先読みはしない：TikTokは同じページで複数のプレーヤーを同時に準備させると互いに止まってしまうため（測定で確認）
   // ただしiPhoneで「音あり」のときだけ次の1本を先読みする。画面をタップした瞬間に、その1本の音の許可も先にもらっておくため
   //（iPhoneはタップでしか音を許さず、動画ごとにプレーヤーが別なので、スワイプ後の動画は本来音なしになる）
-  const preloadN = () => (isIOS && soundOn ? 1 : 0);
+  // タップで再生する形にしたので、先読みはしない（読み込みは見たい1本だけ）
+  const preloadN = () => 0;
   let playT, loadT, activeFrame = null;
   let soundOn = false, quietUntil = 0, started = 0, retries = 0, paused = false;
   try { soundOn = localStorage.getItem("bf_sound") === "1"; } catch {}
@@ -572,9 +667,9 @@ select.fl option{background:#111;color:#fff}
     [...frames.keys()].forEach(k => { if (k < i || k > i + preloadN()) dropFrame(k); });
     slides.forEach((s, j) => { if (Math.abs(j - i) <= 2) fill(s); else if (Math.abs(j - i) > 4) empty(s); });
     updateMeta();
-    stop();
-    // 0.4秒以上とどまった動画だけ読み込む（素早く飛ばした分まで読み込むと、TikTok側の読み込み制限にかかって止まるため）
-    clearTimeout(playT); playT = setTimeout(() => play(i), 400);
+    // 前の1本は止めて捨てる。新しい1本はサムネだけ見せ、タップされたら読み込む
+    // （見ない動画まで読み込むと、TikTok側の読み込み制限にかかって再生されなくなるため）
+    stop(); [...frames.keys()].forEach(dropFrame);
   }
   function updateMeta(){
     $("#count").innerHTML = slides.length ? `<b>${cur + 1}</b> / ${slides.length}本` : "0本";
@@ -603,7 +698,7 @@ select.fl option{background:#111;color:#fff}
   function stop(){
     clearTimeout(playT); clearTimeout(loadT);
     if (activeFrame) { sendTo(activeFrame, "pause"); activeFrame.classList.remove("show"); }
-    slides[cur]?.querySelector(".stage")?.classList.remove("loading");
+    feed.querySelectorAll(".stage.on,.stage.loading").forEach(x => x.classList.remove("loading", "on"));
     activeFrame = null; started = 0;
   }
   function play(i, retry){
@@ -617,8 +712,8 @@ select.fl option{background:#111;color:#fff}
     if (fr && fr._pre && !fr._ready && !fr._unlocked) { dbg("先読み" + i + " 未完了→読み込み直し"); dropFrame(i); fr = null; }
     if (!fr) fr = makeFrame(i);
     if (!fr) return;
-    activeFrame = fr; retries = 0; started = 0;
-    fr._hold = false;
+    activeFrame = fr; retries = 0; started = 0; paused = false;
+    fr._hold = false; st.classList.add("on");
     if (isIOS && soundOn && !fr._unlocked) { fr._osMuted = true; showSnd(false); toast("タップで音が出ます"); }
     else showSnd(soundOn);
     if (fr._ready) {  // 先読み済み：頭からすぐ再生
@@ -666,7 +761,7 @@ select.fl option{background:#111;color:#fff}
     }
   }
   function fail(st, v, why, again){
-    st.classList.remove("loading"); st.querySelector(".msg")?.remove();
+    st.classList.remove("loading", "on"); st.querySelector(".msg")?.remove();
     const m = el("div", "msg", why); m.append(el("br"));
     if (again) { const b = el("button", "again", "もう一度"); b.onclick = e => { e.stopPropagation(); m.remove(); again(); }; m.append(b); }
     if (safe(v.url)) { const a = el("a", "", "TikTokで開く"); a.href = v.url; a.target = "_blank"; a.rel = "noopener"; m.append(a); }
@@ -823,6 +918,7 @@ select.fl option{background:#111;color:#fff}
   $("#fbtn").innerHTML = svg("filter");
   $("#fbtn").onclick = () => { const o = document.body.classList.toggle("panel"); $("#fbtn").setAttribute("aria-expanded", o); };
   feed.addEventListener("touchstart", () => { if (document.body.classList.contains("panel")) { document.body.classList.remove("panel"); $("#fbtn").setAttribute("aria-expanded", false); } }, { passive: true });
+  $("#gbtn").onclick = toggleMode;
   $("#prev").onclick = () => go(-1); $("#next").onclick = () => go(1);
 
   function syncUI(){
@@ -851,17 +947,20 @@ select.fl option{background:#111;color:#fff}
     if (e.target.closest("select,input,textarea") || e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.key === "Escape") return closeSheet();
     if (sheet.classList.contains("open")) return;
+    if (e.key === "g") return toggleMode();
     const v = list[cur], s = slides[cur];
     if (["ArrowDown", "j"].includes(e.key)) { e.preventDefault(); go(1); }
     else if (["ArrowUp", "k"].includes(e.key)) { e.preventDefault(); go(-1); }
     else if (!v) return;
+    else if (e.key === " " || e.key === "Enter") { e.preventDefault(); if (!activeFrame) play(cur); else send(paused ? "play" : "pause"); }
     else if (e.key === "s") toggleSave(v, s.querySelector(".act.save"));
     else if (e.key === "c") openComments(v);
     else if (e.key === "m") { setSound(!soundOn); toast(soundOn ? "音あり" : "音なし"); }
     else if (e.key === "o" && safe(v.url)) window.open(v.url, "_blank", "noopener");
   });
   // 画面の向きや大きさが変わったら、今の1本の位置に合わせ直す
-  let rz; addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(() => { if (slides[cur]) feed.scrollTop = slides[cur].offsetTop; }, 150); });
+  setModeBtn();
+  let rz; addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(() => { if (mode === "one" && slides[cur]) feed.scrollTop = slides[cur].offsetTop; }, 150); });
 
   // ホーム画面から開いたアプリ表示では再読み込みボタンが無いので、30分以上たってから戻ってきたら最新に読み直す
   if (matchMedia("(display-mode: standalone)").matches || navigator.standalone) {
