@@ -282,6 +282,17 @@ body.snd .gbtn{visibility:hidden}
   font-size:12.5px;font-weight:700;padding:9px 14px;border-radius:6px;opacity:0;pointer-events:none;transition:opacity .15s,transform .15s;z-index:60;white-space:nowrap}
 .toast.on{opacity:1;transform:translate(-50%,0)}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+/* ログイン */
+.login{position:fixed;inset:0;z-index:60;background:var(--bg);display:grid;place-items:center;padding:24px;overflow:auto}
+.lbox{width:100%;max-width:360px;display:flex;flex-direction:column;gap:12px}
+.lbox h1{font-size:22px;font-weight:700;margin:0}
+.lbox p{font-size:13px;line-height:1.7;color:var(--muted);margin:0 0 6px;overflow-wrap:anywhere}
+.lbox input{width:100%;height:50px;padding:0 14px;border:1px solid var(--line);border-radius:10px;background:var(--raise);color:var(--fg);font-size:16px;font-family:inherit}
+.lbox input.code{font-size:22px;letter-spacing:.3em;text-align:center}
+.lbox .go{height:50px;border-radius:10px;background:var(--fg);color:var(--bg);font-size:15px;font-weight:700}
+.lbox .go:disabled{opacity:.5}
+.lbox .back{font-size:13px;color:var(--muted);text-decoration:underline;padding:8px}
+.lm{min-height:20px;font-size:13px;line-height:1.6}.lm.bad{color:#ff8a80}
 </style>
 </head>
 <body>
@@ -1003,7 +1014,74 @@ body.snd .gbtn{visibility:hidden}
     });
   }
 
-  fetch("data.json?t=" + Date.now()).then(r => r.json()).then(d => {
+  // ── ログイン：データは暗号にして置いてあり、@oasiz.org の人と追加された人にだけ鍵が渡る ──
+  const LOGIN_API = "https://script.google.com/macros/s/AKfycbzjmRHAKpYxtKB3MxmqQidIfzy-u6z-PP_cb8L3PR55qKr94Ywc95hfQ0_O43bbRgjarw/exec";
+  const ls = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} return null; };
+  const ask = body => fetch(LOGIN_API, { method: "POST", headers: { "Content-Type": "text/plain" }, body: JSON.stringify(body) }).then(r => r.json());
+  const un64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+  let memTok = null;
+  try { navigator.storage && navigator.storage.persist && navigator.storage.persist().catch(() => {}); } catch {}  // ログインを端末に消されにくくする
+  async function unlock(){
+    for (let turn = 0; turn < 3; turn++) {
+      const tok = memTok || ls("bf_login");
+      if (!tok) await loginScreen();
+      feed.innerHTML = '<div class="loading">読み込み中</div>';
+      const r = await fetch("data.enc?t=" + Date.now()); if (!r.ok) throw new Error("data");
+      const buf = new Uint8Array(await r.arrayBuffer()), kid = new TextDecoder().decode(buf.slice(0, 16));
+      // 鍵はデータの更新ごとに変わる。その鍵をまだ持っていないときだけ聞きに行く
+      let key = ls("bf_kid") === kid ? ls("bf_key") : null;
+      if (!key) {
+        const a = await ask({ feed: "key", token: memTok || ls("bf_login"), kid });
+        if (a.login) { memTok = null; ls("bf_login", null); ls("bf_kid", null); ls("bf_key", null); continue; }
+        if (a.stale) { await new Promise(ok => setTimeout(ok, 4000)); continue; }
+        if (!a.ok) throw new Error(a.error);
+        key = a.key; ls("bf_kid", kid); ls("bf_key", key);
+        if (a.token) { memTok = a.token; ls("bf_login", a.token); }
+      }
+      const k = await crypto.subtle.importKey("raw", un64(key), "AES-GCM", false, ["decrypt"]);
+      const gz = await crypto.subtle.decrypt({ name: "AES-GCM", iv: buf.slice(16, 28) }, k, buf.slice(28));
+      return new Response(new Blob([gz]).stream().pipeThrough(new DecompressionStream("gzip"))).json();
+    }
+    throw new Error("retry");
+  }
+  function loginScreen(){
+    return new Promise(done => {
+      document.body.classList.add("lock");
+      const w = el("div", "login"), bx = el("form", "lbox"); w.append(bx); document.body.append(w);
+      let mail = ls("bf_mail") || "", step = 1;
+      const draw = (msg, bad) => {
+        bx.textContent = "";
+        bx.append(el("h1", "", "リサーチフィード"));
+        bx.append(el("p", "", step === 1 ? "会社のメールアドレスを入れてください。ログイン用の番号を送ります。" : mail + " に6桁の番号を送りました。届かないときは迷惑メールも見てください。"));
+        const inp = el("input"); inp.required = true;
+        if (step === 1) { inp.type = "email"; inp.name = "email"; inp.autocomplete = "email"; inp.placeholder = "メールアドレス"; inp.value = mail; inp.setAttribute("aria-label", "メールアドレス"); }
+        else { inp.type = "text"; inp.inputMode = "numeric"; inp.autocomplete = "one-time-code"; inp.maxLength = 6; inp.placeholder = "6桁の番号"; inp.className = "code"; inp.setAttribute("aria-label", "6桁の番号"); }
+        const b = el("button", "go", step === 1 ? "番号を送る" : "ログイン"); b.type = "submit";
+        const m = el("div", "lm" + (bad ? " bad" : ""), msg || ""); m.setAttribute("role", "status");
+        bx.append(inp, b, m);
+        if (step === 2) { const back = el("button", "back", "メールアドレスを入れ直す"); back.type = "button"; back.onclick = () => { step = 1; draw(); }; bx.append(back); }
+        setTimeout(() => inp.focus(), 50);
+        bx.onsubmit = async e => {
+          e.preventDefault(); if (b.disabled) return;
+          b.disabled = true; b.textContent = step === 1 ? "送っています…" : "確かめています…"; m.textContent = "";
+          try {
+            if (step === 1) {
+              mail = inp.value.trim().toLowerCase();
+              const a = await ask({ feed: "code", email: mail });
+              if (!a.ok) return draw(a.error, true);
+              ls("bf_mail", mail); step = 2; return draw();
+            }
+            const a = await ask({ feed: "login", email: mail, code: inp.value.trim() });
+            if (!a.ok) { if (a.again) step = 1; return draw(a.error, true); }
+            memTok = a.token; ls("bf_login", a.token); w.remove(); document.body.classList.remove("lock"); done();
+          } catch { draw("うまくつながりませんでした。もう一度お試しください", true); }
+        };
+      };
+      draw();
+    });
+  }
+
+  unlock().then(d => {
     all = d.videos || []; sounds = d.sounds || []; kikaku = (d.kikaku || []).map(v => (v.k.kind = v.k.kind || "トレンド", v));
     $("#updated").textContent = d.updated ? md(d.updated) + " " + d.updated.slice(11, 16) + " 更新" : "";
     [...new Set(all.flatMap(v => v.genre || []))].sort().forEach(g => { const o = el("option", "", g); o.value = g; $("#genre").append(o); });
