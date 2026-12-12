@@ -746,15 +746,15 @@ body.snd .gbtn{visibility:hidden}
     fill(s);
     const st = s.querySelector(".stage"); st.querySelector(".msg")?.remove();
     let fr = frames.get(i);
-    if (fr && fr._err) { dropFrame(i); return fail(st, v, "この動画はTikTok側で見られなくなっています（削除・非公開など）"); }
+    if (fr && fr._err) { const busy = fr._busy; dropFrame(i); return busy ? fail(st, v, BUSY, () => play(i, true)) : fail(st, v, "この動画はTikTok側で見られなくなっています（削除・非公開など）"); }
     // 準備が済んでいる1本：タップした瞬間（いま）に音ありで再生を指示する
     if (tapOnly && soundOn && fr && fr._pre && fr._ok && !fr._unlocked) {
       fr._unlocked = true; quietUntil = Date.now() + 2000;
       postTo(fr, "seekTo", 0); sendTo(fr, "unMute"); sendTo(fr, "play");
     }
-    // 先読みが画面外で止まったまま（準備が終わっていない）なら捨てて読み込み直す。そのまま使うと再生されないことがあるため
-    // （タップで音の許可をもらってある1本だけは、2.5秒待ってみる。だめなら下の処理で読み込み直す）
-    if (fr && fr._pre && !fr._ready && !fr._unlocked) { dbg("先読み" + i + " 未完了→読み込み直し"); dropFrame(i); fr = null; }
+    // 準備の途中でタップされた1本は、捨てずにそのまま続きを使う（捨てると最初から読み込み直しになり、かえって待たされる）。
+    // 準備ができしだい、下の「準備ができたら再生」の処理で再生が始まる
+    if (fr && fr._pre && !fr._ready && !fr._unlocked) { dbg("先読み" + i + " 準備の途中→そのまま使う"); fr._early = true; }
     if (!fr) fr = makeFrame(i);
     if (!fr) return;
     activeFrame = fr; retries = 0; started = 0; paused = false;
@@ -785,7 +785,7 @@ body.snd .gbtn{visibility:hidden}
     };
     loadT = setTimeout(() => {
       if (activeFrame !== fr || fr._ready) return;
-      if ((!fr._msg || fr._wasPre) && (fr._tries || 0) < 2) {
+      if ((!fr._msg || (fr._wasPre && !fr._early)) && (fr._tries || 0) < 2) {
         const n = (fr._tries || 0) + 1;
         dropFrame(i);
         const nf = makeFrame(i); if (!nf) return;
@@ -793,7 +793,7 @@ body.snd .gbtn{visibility:hidden}
         return play(i, retry);
       }
       loadT = setTimeout(giveUp, retry ? 5500 : 1500);
-    }, 2500);
+    }, fr._early || fr._msg ? 2500 : 4000);  // まだ何の合図もないときは、回線が遅いだけのこともあるので4秒待つ
   }
   // 次の動画を1本ずつ順に先読みする（前の1本の準備ができてから次へ。今の動画の読み込みを邪魔しない）
   function preloadNext(){
@@ -812,6 +812,8 @@ body.snd .gbtn{visibility:hidden}
     if (safe(v.url)) { const a = el("a", "", "TikTokで開く"); a.href = v.url; a.target = "_blank"; a.rel = "noopener"; m.append(a); }
     st.append(m);
   }
+  // TikTokが「短い時間に開きすぎ」と一時的に断ってきたとき（動画が消えたわけではない）
+  const BUSY = "TikTok側で一時的に読み込みを止められています。少し待ってからもう一度試すか、TikTokで開いて見てください";
   const postTo = (fr, type, value = null) => { if (fr && fr.contentWindow) fr.contentWindow.postMessage({ type, value, "x-tiktok-player": true }, "https://www.tiktok.com"); };
   const sendTo = (fr, type) => postTo(fr, type);
   const send = type => sendTo(activeFrame, type);
@@ -871,7 +873,7 @@ body.snd .gbtn{visibility:hidden}
     // 再生位置が実際に進み始めたのを確かめてから（合図だけ来て映像が出ていないと白く見えるため）
     const alive = d.type === "onCurrentTime" && d.value && d.value.currentTime > 0.05;
     const first = alive && !fr._ready;
-    if (isErr) fr._err = true;
+    if (isErr) { fr._err = true; fr._busy = fr._busy || !!(d.value && (d.value.errorCode === 2005 || d.value.errorType === "TOO_MANY_REQUESTS")); }
     if (alive) fr._ready = true;
     // プレーヤーの準備ができたら再生を指示する。見ている1本は最初から音あり（先に準備しておく1本は音なし）
     //（音ありをブラウザに止められて始まらないときは、1.5秒後に音なしで押し直す。くるくるが続かないように）
@@ -887,7 +889,8 @@ body.snd .gbtn{visibility:hidden}
       return;
     }
     const st = slides[cur]?.querySelector(".stage");
-    if (isErr) { dropFrame(cur); if (st) fail(st, list[cur], "この動画はTikTok側で見られなくなっています（削除・非公開など）"); return; }
+    // エラーは「onError」と、理由つきの「onPlayerError」が続けて届く。理由を見てから1回だけ知らせる
+    if (isErr) { if (!fr._errT) { const i = cur; fr._errT = setTimeout(() => { if (activeFrame !== fr) return; dropFrame(i); if (st) fr._busy ? fail(st, list[i], BUSY, () => play(i, true)) : fail(st, list[i], "この動画はTikTok側で見られなくなっています（削除・非公開など）"); }, 150); } return; }
     if (first) { st?.classList.remove("loading"); showActive(); preloadNext(); }
     const apply = () => { quietUntil = Date.now() + 2000; send(soundOn && !fr._osMuted ? "unMute" : "mute"); };
     // 映像が実際に動き出した時点でも、もう一度「音あり」に合わせる（途中の音消しと入れ違いになっても戻す）
