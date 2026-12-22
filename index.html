@@ -314,6 +314,7 @@ body.snd .gbtn{visibility:hidden}
     <button class="fl" data-f="region" data-v="ov" aria-pressed="false">海外</button>
     <span class="sep"></span>
     <button class="fl" data-f="m100" data-v="1" aria-pressed="false">100万回以上</button>
+    <button class="fl" data-f="up" data-v="1" aria-pressed="false" title="投稿から1日以内に30万回を超えた、まだ採用前の動画">🚀 伸びそう</button>
     <button class="fl" data-f="hot" data-v="1" aria-pressed="false" title="同じ音源のバズ動画が3本以上">バズ音源🎧</button>
     <button class="fl" data-f="jpc" data-v="1" aria-pressed="false">日本語コメント多め</button>
     <button class="fl" data-f="nv" data-v="1" aria-pressed="false">言葉なしで伝わる</button>
@@ -407,6 +408,7 @@ body.snd .gbtn{visibility:hidden}
       (!f.jpc || v.c_lang === "🇯🇵日本語多め") &&
       (!f.nv || v.nv === true) &&
       (!f.cs || v.cs === true) &&
+      (!f.up || !!v.up) &&
       (!f.genre || (v.genre || []).includes(f.genre)) &&
       (!f.music || v.music_id === f.music));
     // 並び順。データは「見つけた順」で届くので、それ以外のときだけ並べ替える（伸びが分からない動画は後ろへ）
@@ -501,7 +503,8 @@ body.snd .gbtn{visibility:hidden}
 
     const [n, unit] = num(v.plays);
     const stat = el("div", "stat"); stat.append(el("span", "n", n), el("span", "u", unit));
-    if (v.g24 >= 1e4) stat.append(el("span", "up", "1日で+" + man(v.g24)));
+    if (v.up) stat.append(el("span", "up", "🚀 伸びそう"));
+    else if (v.g24 >= 1e4) stat.append(el("span", "up", "1日で+" + man(v.g24)));
     info.append(stat);
 
     const sub = el("div", "sub");
@@ -633,7 +636,8 @@ body.snd .gbtn{visibility:hidden}
       t.setAttribute("aria-label", v.name + " " + man(v.plays) + "回再生");
       if (safe(v.thumb)) { const im = fitWide(el("img")); im.src = v.thumb; im.alt = ""; im.loading = "lazy"; im.decoding = "async"; im.onerror = () => { im.remove(); t.prepend(el("div", "noimg", v.name)); }; t.append(im); }
       else t.append(el("div", "noimg", v.name));
-      if (v.g24 >= 1e4) t.append(el("span", "bd", "1日+" + man(v.g24)));
+      if (v.up) t.append(el("span", "bd", "🚀 伸びそう"));
+      else if (v.g24 >= 1e4) t.append(el("span", "bd", "1日+" + man(v.g24)));
       else if (v.k) t.append(el("span", "bd", v.k.kind));
       if (saved.has(v.id)) { const sv = document.createElementNS("http://www.w3.org/2000/svg", "svg"); sv.setAttribute("viewBox", "0 0 24 24"); sv.setAttribute("class", "sv"); sv.innerHTML = ICON.save; t.append(sv); }
       const ov = el("span", "ov"); const pl = el("span", "pl"); pl.innerHTML = PLAY; pl.append(man(v.plays));
@@ -975,7 +979,7 @@ body.snd .gbtn{visibility:hidden}
     $("#genre").classList.toggle("on", !!f.genre);
     $("#days").classList.toggle("on", f.days !== 14);
     $("#sort").classList.toggle("on", f.sort !== "found");
-    $("#fbtn").classList.toggle("on", f.region !== "all" || f.m100 || f.hot || f.jpc || f.nv || f.cs || !!f.genre || f.days !== 14 || f.sort !== "found");
+    $("#fbtn").classList.toggle("on", f.region !== "all" || f.m100 || f.hot || f.jpc || f.nv || f.cs || f.up || !!f.genre || f.days !== 14 || f.sort !== "found");
   }
   const save = () => { try { localStorage.setItem("bf_filters", JSON.stringify(f)); } catch {} };
   function setFilter(k, v){ f[k] = v; syncUI(); save(); applyFilters(); }
