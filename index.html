@@ -563,7 +563,7 @@ body.snd .gbtn{visibility:hidden}
     const rows = v.k.kind === "トレンド"
       ? [["タイトル", v.k.title], ["自動チェック", v.k.check], ["なぜバズっているか", v.k.why], ["このトレンドがバズった流れ", v.k.flow]]
       : [["タイトル（投稿キャプション案）", v.k.title], ["自動チェック", v.k.check], ["元ネタのアカウント・伸び", v.k.src], ["バズっている理由", v.k.why],
-         ["核と+α", v.k.core], ["対象商品", v.k.product], ["想定コメント", v.k.comments]];
+         ["核と+α・企画の詳細", v.k.core], ["対象商品・使う要素", v.k.product], ["想定コメント", v.k.comments]];
     rows.forEach(([h, t]) => {
       if (!t) return;
       const li = el("li", "memo"); li.append(el("h3", "", h), el("p", "", t)); ol.append(li);
