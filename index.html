@@ -446,7 +446,7 @@ body.snd .gbtn{visibility:hidden}
       s.onchange = () => { f[key] = typeof base === "number" ? +s.value : s.value; save(); applyFilters(); }; box.append(s);
     };
     pick("kd", "期間", [[14, "14日以内"], [30, "30日以内"], [90, "90日以内"], [0, "すべての期間"]], 14);
-    pick("kj", "判定", [["", "判定"], ["-", "未確認"]].concat(["採用", "GOOD", "MORE", "◎", "○", "△"].filter(j => kikaku.some(v => v.k.judge === j)).map(j => [j, j])), "");
+    pick("kj", "判定", [["", "判定"], ["-", "未確認"]].concat(["選出", "確認済み", "◎", "○", "△"].filter(j => kikaku.some(v => v.k.judge === j)).map(j => [j, j])), "");
     const nicks = [...new Set(kikaku.map(v => v.k.nick || NONICK))].sort((a, b) => (a === NONICK) - (b === NONICK) || a.localeCompare(b, "ja"));
     if (nicks.some(n => n !== NONICK)) pick("kw", "企画者", [["", "企画者"]].concat(nicks.map(n => [n, n])), ""); else f.kw = "";
     box.append(el("span", "sep"));
@@ -631,13 +631,13 @@ body.snd .gbtn{visibility:hidden}
     let now = null, busy = true;
     st.setAttribute("role", "status"); jb.setAttribute("role", "group"); jb.setAttribute("aria-label", "判定");
     ta.setAttribute("aria-label", "フィードバック"); ta.maxLength = 5000; ta.placeholder = "良かった点や、次に直してほしい点";
-    const bs = ["採用", "GOOD", "MORE"].map(j => { const b = el("button", "", j); b.type = "button"; b.onclick = () => save("rate", now.judge === j ? "" : j); jb.append(b); return b; });
+    const bs = ["選出", "確認済み"].map(j => { const b = el("button", "", j); b.type = "button"; b.onclick = () => save("rate", now.judge === j ? "" : j); jb.append(b); return b; });
     sv.type = "button"; sv.onclick = () => save("fb", ta.value.replace(/\s+$/, ""));
     const dirty = () => !!now && ta.value.replace(/\s+$/, "") !== now.fb;
     const draw = () => {
       bs.forEach(b => { b.disabled = busy || !now; b.setAttribute("aria-pressed", String(!!now && now.judge === b.textContent)); });
       ta.disabled = !now; sv.disabled = busy || !dirty();
-      pub.textContent = now && (now.judge === "採用" || now.judge === "GOOD") ? "採用とGOODのフィードバックは、送ると企画者さん全員が見るレポートにも載ります。" : "";
+      pub.textContent = now && now.judge === "選出" ? "選んだ企画は、締切のあと、ニックネームと企画の内容が企画者さん全員に共有されます。フィードバックは本人だけに届きます。" : "";
     };
     const say = (t, bad) => { st.textContent = t; st.classList.toggle("bad", !!bad); };
     const info = () => !now.fb ? "" : now.sent ? now.sent + "に送信済み。書き直すと、もう一度送れます。" : (now.by ? now.by + "さんが保存・" : "") + "まだ送っていません。企画者管理の「FBを送る」から送れます。";
@@ -654,12 +654,18 @@ body.snd .gbtn{visibility:hidden}
       } catch { say("つながりませんでした。", true); const b = el("button", "", "もう一度読み込む"); b.type = "button"; b.style.textDecoration = "underline"; b.onclick = read; st.append(b); }
       finally { busy = false; draw(); }
     }
-    async function save(op, value){
+    async function save(op, value, over){
       if (busy || !now) return;
       busy = true; draw(); say("保存しています…");
       const sent = ta.value;
       try {
-        const a = await idea({ op, id: v.k.id, value, base: op === "rate" ? now.judge : now.fb });
+        const a = await idea({ op, id: v.k.id, value, base: op === "rate" ? now.judge : now.fb, over });
+        if (a.full) {  // その回の3本がもう決まっている：まだ保存していない
+          const typed = dirty(); take(a); if (!typed) ta.value = now.fb;
+          say("まだ保存していません。" + a.due + "締切の回は、もう" + a.full.length + "本選んでいます。\n・" + a.full.join("\n・") + "\n", true);
+          const b = el("button", "", "それでも選ぶ"); b.type = "button"; b.style.textDecoration = "underline"; b.onclick = () => save(op, value, true); st.append(b);
+          return;
+        }
         if (a.changed) {  // ほかの人が先に変えていた：上書きせず、今の内容を見せる
           const typed = dirty(); take(a);
           if (!typed) ta.value = now.fb;
