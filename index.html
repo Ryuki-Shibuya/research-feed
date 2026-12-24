@@ -122,6 +122,18 @@ select.fl option{background:#111;color:#fff}
 .sheet li.memo{display:block}
 .sheet li.memo h3{margin:0 0 4px;font-size:12px;color:var(--dim);font-weight:700}
 .sheet li.memo p{white-space:pre-wrap}
+/* 判定とフィードバック（会社の人だけ） */
+.sheet li.jf{display:block;padding:14px 0 16px}
+.jf h3{margin:0 0 8px;font-size:12px;color:var(--dim);font-weight:700}
+.jf .jb{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:16px}
+.jf .jb button{height:44px;border:1px solid var(--line);border-radius:6px;font-size:14px;font-weight:700;color:var(--fg)}
+.jf .jb button[aria-pressed="true"]{background:var(--fg);color:var(--bg);border-color:var(--fg)}
+.jf textarea{display:block;width:100%;box-sizing:border-box;min-height:104px;padding:10px 12px;border:1px solid var(--line);border-radius:6px;background:var(--raise);color:var(--fg);font:16px/1.6 var(--font);resize:vertical}
+.jf .sv{width:100%;height:44px;margin-top:8px;border-radius:6px;background:var(--fg);color:var(--bg);font-size:14px;font-weight:700}
+.jf button:disabled,.jf textarea:disabled{opacity:.45}
+.jf .st{white-space:pre-wrap;margin-top:8px;font-size:12px;line-height:1.6;color:var(--muted)}
+.jf .st:empty{display:none}
+.jf .st.bad{color:#ff8098}
 .music.link .t{text-decoration:underline;text-decoration-color:var(--dim);text-underline-offset:3px}
 
 /* 操作ボタン：スマホはアイコン＋下に小さく文字、等幅で横一列 */
@@ -519,9 +531,7 @@ body.snd .gbtn{visibility:hidden}
       k.append(el("span", "kn", (v.k.kind === "トレンド" ? "トレンド" : "案件：" + v.k.kind) + (v.k.nick ? "・" + v.k.nick : "")));
       k.append(el("span", "kt", v.k.title));
       if (v.k.why) k.append(el("span", "kw", v.k.why));
-      if (v.k.judge) k.append(el("span", "kc jd", v.k.judge));
-      if (v.k.fb) k.append(el("span", "kc", "FBあり"));
-      if (v.k.check) k.append(el("span", "kc" + (v.k.check.startsWith("○") ? " ok" : ""), v.k.check));
+      k.append(chips(v));
       k.onclick = () => openMemo(v);
       info.append(k);
     }
@@ -581,9 +591,101 @@ body.snd .gbtn{visibility:hidden}
     toast(on ? "保存しました" : "保存を外しました");
   }
 
+  // 判定・FB・自動チェックの印
+  function chips(v){
+    const c = el("span", "kcs");
+    if (v.k.judge) c.append(el("span", "kc jd", v.k.judge));
+    if (v.k.fbn || v.k.fb) c.append(el("span", "kc", v.k.fbn === 1 ? "FB未送信" : "FBあり"));
+    if (v.k.check) c.append(el("span", "kc" + (v.k.check.startsWith("○") ? " ok" : ""), v.k.check));
+    return c;
+  }
+  // 判定を変えたあと、いま出ている画面の印だけを描き直す（見ている場所は動かさない）
+  function refreshK(v){
+    const i = list.indexOf(v); if (i < 0) return;
+    const c = slides[i] && slides[i].querySelector(".kcs"); if (c) c.replaceWith(chips(v));
+    const b = feed.querySelector('.tile[data-i="' + i + '"] .bd'); if (b) b.textContent = (v.k.judge ? v.k.judge + "・" : "") + v.k.kind;
+  }
+
+  // ── 判定とフィードバック：@oasiz.org でログインした人だけ。書けるかどうかは、保存のたびにサーバー側でも確かめる ──
+  const myTok = () => memTok || ls("bf_login");
+  const isStaff = () => { try { return /@oasiz\.org$/.test(atob(myTok().split(".")[0].replace(/-/g, "+").replace(/_/g, "/")).split("|")[0]); } catch { return false; } };
+  const idea = o => ask(Object.assign({ feed: "idea", token: myTok() }, o));
+  let kst = null;           // 番号 → [判定, FB（0なし・1未送信・2送信済み）]。まだ読めていなければ null
+  const drafts = new Map();  // 書きかけのフィードバック（閉じても、ページを開いている間は残す）
+  function loadStates(again){
+    if (!isStaff()) return;
+    const retry = () => { if (!again) setTimeout(() => loadStates(true), 5000); };
+    idea({ op: "list" }).then(a => {
+      if (!a.ok || !a.items) return retry();
+      kst = a.items;
+      let n = 0;
+      kikaku.forEach(v => { const x = kst[v.k.id]; if (!x) return; if (v.k.judge !== x[0] || v.k.fbn !== x[1]) { v.k.judge = x[0]; v.k.fbn = x[1]; n++; } });
+      if (n && f.view === "kikaku") {
+        if (cur <= 0 && feed.scrollTop < 10 && !sheet.classList.contains("open") && !activeFrame) applyFilters(); else list.forEach(refreshK);
+      }
+      if (sheet.classList.contains("open") && openV && openV.k && kst[openV.k.id] && !$("#sheetList .jf")) openMemo(openV);  // 読み込む前に開いていたメモにも、判定の欄を出す
+    }).catch(retry);
+  }
+  function judgeBox(v){
+    const li = el("li", "jf"), jb = el("div", "jb"), ta = el("textarea"), sv = el("button", "sv", "フィードバックを保存"), st = el("div", "st", "今の状態を確かめています…"), pub = el("div", "st");
+    let now = null, busy = true;
+    st.setAttribute("role", "status"); jb.setAttribute("role", "group"); jb.setAttribute("aria-label", "判定");
+    ta.setAttribute("aria-label", "フィードバック"); ta.maxLength = 5000; ta.placeholder = "良かった点や、次に直してほしい点";
+    const bs = ["採用", "GOOD", "MORE"].map(j => { const b = el("button", "", j); b.type = "button"; b.onclick = () => save("rate", now.judge === j ? "" : j); jb.append(b); return b; });
+    sv.type = "button"; sv.onclick = () => save("fb", ta.value.replace(/\s+$/, ""));
+    const dirty = () => !!now && ta.value.replace(/\s+$/, "") !== now.fb;
+    const draw = () => {
+      bs.forEach(b => { b.disabled = busy || !now; b.setAttribute("aria-pressed", String(!!now && now.judge === b.textContent)); });
+      ta.disabled = !now; sv.disabled = busy || !dirty();
+      pub.textContent = now && (now.judge === "採用" || now.judge === "GOOD") ? "採用とGOODのフィードバックは、送ると企画者さん全員が見るレポートにも載ります。" : "";
+    };
+    const say = (t, bad) => { st.textContent = t; st.classList.toggle("bad", !!bad); };
+    const info = () => !now.fb ? "" : now.sent ? now.sent + "に送信済み。書き直すと、もう一度送れます。" : (now.by ? now.by + "さんが保存・" : "") + "まだ送っていません。企画者管理の「FBを送る」から送れます。";
+    const take = a => { now = { judge: a.judge, fb: a.fb, by: a.by, sent: a.sent }; v.k.judge = a.judge; v.k.fbn = a.fb ? (a.sent ? 2 : 1) : 0; v.k.fb = a.fb; if (kst) kst[v.k.id] = [v.k.judge, v.k.fbn]; refreshK(v); };
+    const keep = () => { dirty() ? drafts.set(v.k.id, ta.value) : drafts.delete(v.k.id); };
+    ta.oninput = () => { keep(); draw(); };
+    const relogin = a => a.login ? "ログインし直してください。ページを読み込み直すと、ログイン画面が出ます。" : a.error;
+    async function read(){
+      busy = true; draw(); say("今の状態を確かめています…");
+      try {
+        const a = await idea({ op: "get", id: v.k.id });
+        if (!a.ok) { say(relogin(a), true); return; }
+        take(a); ta.value = drafts.has(v.k.id) ? drafts.get(v.k.id) : now.fb; say(dirty() ? "書きかけの内容を戻しました。まだ保存していません。" : info());
+      } catch { say("つながりませんでした。", true); const b = el("button", "", "もう一度読み込む"); b.type = "button"; b.style.textDecoration = "underline"; b.onclick = read; st.append(b); }
+      finally { busy = false; draw(); }
+    }
+    async function save(op, value){
+      if (busy || !now) return;
+      busy = true; draw(); say("保存しています…");
+      const sent = ta.value;
+      try {
+        const a = await idea({ op, id: v.k.id, value, base: op === "rate" ? now.judge : now.fb });
+        if (a.changed) {  // ほかの人が先に変えていた：上書きせず、今の内容を見せる
+          const typed = dirty(); take(a);
+          if (!typed) ta.value = now.fb;
+          keep();
+          say(op === "rate" ? "ほかの人が先に判定していました（今は「" + (now.judge || "未確認") + "」）。変えるときは、もう一度押してください。"
+            : "ほかの人が先に書いていました。上書きするときは、もう一度保存してください。\n今の内容：" + (now.fb || "（空）"), true);
+          return;
+        }
+        if (!a.ok) { say(relogin(a), true); return; }
+        const typed = op === "rate" ? dirty() : ta.value !== sent; take(a);
+        if (!typed) ta.value = now.fb;
+        keep();
+        say(op === "rate" ? (now.judge ? "「" + now.judge + "」で保存しました。" : "判定を取り消しました。") : now.fb ? "保存しました。" + info() : "フィードバックを消しました。");
+      } catch { say("保存できたか確かめられませんでした。もう一度押してください。", true); }
+      finally { busy = false; draw(); }
+    }
+    li.append(el("h3", "", "判定"), jb, el("h3", "", "フィードバック"), ta, pub, sv, st);
+    draw(); read();
+    return li;
+  }
+
   const sheet = $("#sheet");
   // 企画タブ：企画者のメモ（タイトル・なぜバズっているか・バズった流れ）を全文で
+  let openV = null;
   function openMemo(v){
+    openV = v;
     const ol = $("#sheetList"); ol.textContent = "";
     $("#sheetTitle").textContent = "企画メモ";
     $("#sheetNote").textContent = v.k.kind + "・" + md(v.found) + "提出";
@@ -591,8 +693,11 @@ body.snd .gbtn{visibility:hidden}
       ? [["タイトル", v.k.title], ["企画者", v.k.nick], ["判定", v.k.judge], ["FB", v.k.fb], ["自動チェック", v.k.check], ["なぜバズっているか", v.k.why], ["このトレンドがバズった流れ", v.k.flow]]
       : [["タイトル（投稿キャプション案）", v.k.title], ["企画者", v.k.nick], ["判定", v.k.judge], ["FB", v.k.fb], ["自動チェック", v.k.check], ["元ネタのアカウント・伸び", v.k.src], ["バズっている理由", v.k.why],
          ["核と+α・企画の詳細", v.k.core], ["対象商品・使う要素", v.k.product], ["想定コメント", v.k.comments]];
-    rows.forEach(([h, t]) => {
-      if (!t) return;
+    // 書けるのは1月からの案件の企画だけ（kst に入っているもの）
+    const edit = v.k.id && v.k.kind !== "トレンド" && isStaff() && kst && kst[v.k.id];
+    rows.forEach(([h, t], i) => {
+      if (edit && i === 1) ol.append(judgeBox(v));  // タイトルのすぐ下
+      if (!t || (edit && (h === "判定" || h === "FB"))) return;
       const li = el("li", "memo"); li.append(el("h3", "", h), el("p", "", t)); ol.append(li);
     });
     sheet.classList.add("open"); ol.scrollTop = 0;
@@ -619,7 +724,7 @@ body.snd .gbtn{visibility:hidden}
   // シートを下に引っ張って閉じる
   (() => {
     const panel = sheet.querySelector(".panel"); let y0 = null, dy = 0;
-    panel.addEventListener("touchstart", e => { if ($("#sheetList").scrollTop <= 0) { y0 = e.touches[0].clientY; dy = 0; panel.style.transition = "none"; } }, { passive: true });
+    panel.addEventListener("touchstart", e => { if (!e.target.closest("textarea") && $("#sheetList").scrollTop <= 0) { y0 = e.touches[0].clientY; dy = 0; panel.style.transition = "none"; } }, { passive: true });
     panel.addEventListener("touchmove", e => { if (y0 == null) return; dy = Math.max(0, e.touches[0].clientY - y0); panel.style.transform = dy ? `translateY(${dy}px)` : ""; }, { passive: true });
     panel.addEventListener("touchend", () => { if (y0 == null) return; panel.style.transition = ""; panel.style.transform = ""; if (dy > 90) closeSheet(); y0 = null; });
   })();
@@ -1126,7 +1231,7 @@ body.snd .gbtn{visibility:hidden}
     $("#genre").value = f.genre; $("#days").value = String(f.days);
     if (![...$("#sort").options].some(o => o.value === f.sort)) f.sort = "found";
     $("#sort").value = f.sort;
-    syncUI(); applyFilters();
+    syncUI(); applyFilters(); loadStates();
     if (want) { const i = list.findIndex(v => v.k.id === want); if (i >= 0) { mode = "one"; render(i); } else toast("この企画はまだ載っていません。1時間ごとに更新されます"); }
   }).catch(() => { feed.innerHTML = '<div class="loading">データを読み込めませんでした。時間をおいて再読み込みしてください</div>'; });
 })();
