@@ -654,16 +654,15 @@ body.snd .gbtn{visibility:hidden}
       } catch { say("つながりませんでした。", true); const b = el("button", "", "もう一度読み込む"); b.type = "button"; b.style.textDecoration = "underline"; b.onclick = read; st.append(b); }
       finally { busy = false; draw(); }
     }
-    async function save(op, value, over){
+    async function save(op, value){
       if (busy || !now) return;
       busy = true; draw(); say("保存しています…");
       const sent = ta.value;
       try {
-        const a = await idea({ op, id: v.k.id, value, base: op === "rate" ? now.judge : now.fb, over });
+        const a = await idea({ op, id: v.k.id, value, base: op === "rate" ? now.judge : now.fb });
         if (a.full) {  // その回の3本がもう決まっている：まだ保存していない
           const typed = dirty(); take(a); if (!typed) ta.value = now.fb;
-          say("まだ保存していません。" + a.due + "締切の回は、もう" + a.full.length + "本選んでいます。\n・" + a.full.join("\n・") + "\n", true);
-          const b = el("button", "", "それでも選ぶ"); b.type = "button"; b.style.textDecoration = "underline"; b.onclick = () => save(op, value, true); st.append(b);
+          say("保存していません。" + a.due + "締切の回は、もう" + a.full.length + "本選んでいます。\n・" + a.full.join("\n・") + "\n入れ替えるときは、先にどれか1本の「選出」を外してください。", true);
           return;
         }
         if (a.changed) {  // ほかの人が先に変えていた：上書きせず、今の内容を見せる
