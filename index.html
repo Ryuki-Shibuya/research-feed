@@ -230,12 +230,36 @@ select.fl option{background:#111;color:#fff}
 .sheet li{display:flex;gap:14px;padding:12px 0;border-bottom:1px solid rgba(255,255,255,.06);font-size:13.5px;line-height:1.6}
 .sheet li p{margin:0;flex:1;word-break:break-word}
 .sheet li span{flex:none;color:var(--dim);font-size:11px;font-variant-numeric:tabular-nums;padding-top:3px}
+.sheet.bulk .panel{max-height:92%}
+.bk-h{margin:0 0 6px;font-size:14px;font-weight:700;line-height:1.5}.bk-s{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:12px;color:var(--muted)}.bk-s input{width:18px;height:18px;accent-color:#fff}
+.sheet li.jf .bk-b{width:100%;height:44px;margin-top:8px;border:1px solid var(--line);border-radius:6px;font-size:14px;font-weight:700}
 .sheet .none{display:block;color:var(--muted);font-size:13px;padding:28px 0;text-align:center;border:0}
 .sheet .none a{display:inline-block;margin-top:12px;color:var(--fg);text-decoration:underline;text-underline-offset:3px}
 @media (min-width:760px){
   .sheet .panel{left:auto;top:0;width:400px;max-height:none;border-radius:0;transform:translateX(100%)}
   .sheet .grab{display:none}
+  .sheet.bulk .panel{width:560px;max-height:none}
 }
+
+/* 見ながら話す：動画の下に、いま見ている企画の入力欄を出す */
+.tk-top,.tk{display:none}
+body.talk .tabs,body.talk .filters,body.talk .chip,body.talk .kf{display:none}
+body.talk .tk-top{display:flex;align-items:center;gap:12px;height:42px;padding-bottom:6px}
+.tk-top b{font-size:15px}.tk-top span{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.tk-top button{height:34px;font-size:13px;color:var(--muted);white-space:nowrap}
+.tk-top .go{margin-left:auto;padding:0 14px;border-radius:17px;background:var(--fg);color:var(--bg);font-weight:700}
+.tk-top .go:disabled{opacity:.4}
+body.talk .tk{display:block;flex:none;padding:10px var(--gut) calc(env(safe-area-inset-bottom,0px) + 10px);border-top:1px solid var(--line);background:var(--panel)}
+.tk>div{max-width:760px;margin:0 auto}
+.tk .h{display:flex;align-items:center;gap:8px;margin-bottom:8px;font-size:13px}
+.tk .h b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tk .h button{flex:none;height:30px;font-size:12px;color:var(--muted);text-decoration:underline;text-underline-offset:3px}
+.tk .r{display:flex;gap:8px;align-items:stretch}
+.tk textarea{flex:1;min-width:0;height:68px;padding:8px 12px;border:1px solid var(--line);border-radius:6px;background:var(--raise);color:var(--fg);font:16px/1.6 var(--font);resize:none}
+.tk .r button{flex:none;width:64px;border:1px solid var(--line);border-radius:6px;font-size:13px;font-weight:700}
+.tk .r button:disabled{opacity:.35}
+@media (max-width:879px){body.talk .slide .info{display:none}}
+@media (min-width:880px){body.talk .navcol{display:none}}
 
 /* 終わり・空・読み込み */
 .end{height:100%;scroll-snap-align:start;display:grid;place-items:center;text-align:center;padding:0 24px}
@@ -340,8 +364,10 @@ body.snd .gbtn{visibility:hidden}
   </div>
   <div class="chip" id="chip"><svg viewBox="0 0 24 24"><path d="M9 18V5.5l11-2V16h-2V6.2l-7 1.3V18z"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/></svg><span id="chipText"></span><button id="chipClear">解除</button></div>
   <div class="kf" id="kf" role="toolbar" aria-label="企画者の提出の種類"></div>
+  <div class="tk-top" id="tkTop"></div>
 </header>
 <main id="feed" tabindex="-1"><div class="loading">読み込み中</div></main>
+<div class="tk" id="tk" role="region" aria-label="見ながら話す"></div>
 <div class="navcol"><button id="prev" aria-label="前の動画"></button><button id="next" aria-label="次の動画"></button></div>
 <div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-label="コメント">
   <div class="scrim"></div>
@@ -359,6 +385,7 @@ body.snd .gbtn{visibility:hidden}
   };
   const seen = store.get("bf_seen"), saved = store.get("bf_saved");
   const f = { view: "unseen", region: "all", m100: false, hot: false, jpc: false, nv: false, cs: false, genre: "", days: 14, music: "", sort: "found", kinds: [], kj: "", kw: "", kd: 14 };
+  let talk = false, bulk = null;  // 見ながら話す（下の「まとめて話す」）
   let all = [], list = [], sounds = [], kikaku = [], slides = [], cur = -1, io;
   // 表示の形：one＝縦に1本ずつ／grid＝一覧
   let mode = "one";
@@ -398,6 +425,7 @@ body.snd .gbtn{visibility:hidden}
   function toast(msg){ const t = $("#toast"); t.textContent = msg; t.classList.add("on"); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("on"), 1400); }
 
   function applyFilters(){
+    if (talk) { list = bulk.vs.slice(); return render(Math.max(0, cur)); }  // 見ながら話している間は、対象の企画だけを並べる
     document.body.classList.toggle("snd", f.view === "sounds");
     $("#kf").classList.toggle("on", f.view === "kikaku" && kikaku.length > 0);
     if (f.view === "sounds") return renderSounds();
@@ -454,6 +482,7 @@ body.snd .gbtn{visibility:hidden}
     const kinds = [...new Set(["トレンド"].filter(k => kikaku.some(v => v.k.kind === k)).concat(kikaku.map(v => v.k.kind)))];
     const sel = (f.kinds || []).filter(k => kinds.includes(k));
     const mk = (label, on, fn) => { const b = el("button", "fl", label); b.type = "button"; b.setAttribute("aria-pressed", on ? "true" : "false"); b.onclick = fn; box.append(b); };
+    if (isStaff() && kst && bulkList().length) { const b = el("button", "fl on", "見ながら話す"); b.type = "button"; b.onclick = startTalk; box.prepend(b); }
     mk("すべて", !sel.length, () => { f.kinds = []; save(); applyFilters(); });
     kinds.forEach(k => mk(k + " " + kikaku.filter(v => v.k.kind === k && kikakuHit(v)).length, sel.includes(k), () => {
       f.kinds = sel.includes(k) ? sel.filter(x => x !== k) : sel.concat(k); save(); applyFilters();
@@ -617,7 +646,7 @@ body.snd .gbtn{visibility:hidden}
     const retry = () => { if (!again) setTimeout(() => loadStates(true), 5000); };
     idea({ op: "list" }).then(a => {
       if (!a.ok || !a.items) return retry();
-      kst = a.items;
+      const first = !kst; kst = a.items; if (first && f.view === "kikaku") renderKinds();
       let n = 0;
       kikaku.forEach(v => { const x = kst[v.k.id]; if (!x) return; if (v.k.judge !== x[0] || v.k.fbn !== x[1]) { v.k.judge = x[0]; v.k.fbn = x[1]; n++; } });
       if (n && f.view === "kikaku") {
@@ -705,7 +734,7 @@ body.snd .gbtn{visibility:hidden}
       if (!t || (edit && (h === "判定" || h === "FB"))) return;
       const li = el("li", "memo"); li.append(el("h3", "", h), el("p", "", t)); ol.append(li);
     });
-    sheet.classList.add("open"); ol.scrollTop = 0;
+    sheet.classList.remove("bulk"); sheet.classList.add("open"); ol.scrollTop = 0;
   }
   function openComments(v){
     if (v.k) return openMemo(v);
@@ -724,7 +753,138 @@ body.snd .gbtn{visibility:hidden}
     });
     sheet.classList.add("open"); ol.scrollTop = 0;
   }
-  const closeSheet = () => sheet.classList.remove("open");
+  // ── 見ながら話す：動画の下の欄に話す → AIが文を整える → 確かめて直す → まとめて保存・送信 ──
+  // どの企画の話かは、見ている動画で決まる。対象は、いまの絞り込みに出ている1月からの案件の企画のうち、判定かフィードバックが終わっていないもの
+  const bulkList = () => kikaku.filter(v => { const x = kst && kst[v.k.id]; return x && !(x[0] && x[1] === 2) && kikakuHit(v) && (!(f.kinds || []).length || f.kinds.includes(v.k.kind)); }).slice(0, 40);
+  // bulk = {vs: 企画, notes: 番号→話した文, cards: 確認の一覧, rest}。閉じても、終わるまで残す（notes は端末にも残す）
+  const bkBtn = (t, fn, main) => { const b = el("button", main ? "sv" : "bk-b", t); b.type = "button"; b.onclick = fn; return b; };
+  const bkErr = a => a.login ? "ログインし直してください。ページを読み込み直すと、ログイン画面が出ます。" : a.error || "うまくいきませんでした。もう一度押してください。";
+  const bkNoted = () => bulk.vs.filter(v => (bulk.notes[v.k.id] || "").trim());
+  const bkKeep = () => ls("bf_talk", Object.keys(bulk.notes).length ? JSON.stringify(bulk.notes) : null);
+  function startTalk(){
+    if (!bulk) { bulk = { vs: [], notes: {}, cards: [], rest: "" }; try { const o = JSON.parse(ls("bf_talk") || "{}"); Object.keys(o).forEach(k => { if (typeof o[k] === "string") bulk.notes[k] = o[k]; }); } catch {} }
+    const at = list[cur], shown = list.slice(), pos = v => { const n = shown.indexOf(v); return n < 0 ? 1e6 : n; }, vs = bulkList();
+    kikaku.forEach(v => { if (vs.length < 40 && !vs.includes(v) && kst[v.k.id] && (bulk.notes[v.k.id] || bulk.cards.some(c => c.v === v))) vs.push(v); });  // 話しかけの企画は、絞り込みを変えても残す
+    vs.sort((a, b) => pos(a) - pos(b));  // 見ていた並びのまま
+    bulk.vs = vs; bulk.cards = bulk.cards.filter(c => vs.includes(c.v));
+    talk = true; mode = "one"; document.body.classList.remove("panel"); document.body.classList.add("talk");
+    list = vs.slice(); cur = -1; render(Math.max(0, vs.indexOf(at))); talkFit();
+  }
+  function endTalk(){
+    const at = list[cur]; talkHush(false); talk = false; document.body.classList.remove("talk"); $("#tk").textContent = $("#tkTop").textContent = ""; talkFit();
+    try { mode = localStorage.getItem("bf_mode") === "grid" ? "grid" : "one"; } catch {}
+    cur = -1; applyFilters(); const n = list.indexOf(at); if (n > 0) render(n);
+  }
+  // 話している間だけ、動画の音を消す（音まで文字にならないように）。「音あり」の設定は変えない
+  let hushed = false;
+  function talkHush(on){
+    if (on === hushed || (on && !soundOn)) return;
+    setSound(!on); hushed = on; ls("bf_sound2", "1");
+  }
+  // スマホのキーボードが出ている間は、残りの高さに動画と入力欄をおさめる
+  function talkFit(){
+    const vv = window.visualViewport, b = document.body.style, kb = talk && vv && innerHeight - vv.height > 80 && vv.scale < 1.05;
+    b.height = kb ? vv.height + "px" : ""; b.transform = kb && vv.offsetTop ? "translateY(" + vv.offsetTop + "px)" : "";
+    if (mode === "one" && slides[cur]) feed.scrollTop = slides[cur].offsetTop;
+  }
+  if (window.visualViewport) ["resize", "scroll"].forEach(n => visualViewport.addEventListener(n, () => { if (talk) talkFit(); }));
+  function talkCount(){
+    const n = bkNoted().length, go = $("#tkTop .go"); if (!go) return;
+    go.textContent = "整理する（" + n + "本）"; go.disabled = !n && !bulk.cards.length; $("#tkTop span").textContent = (cur + 1) + " / " + bulk.vs.length + "本";
+  }
+  function talkDraw(){
+    const v = list[cur], top = $("#tkTop"), box = $("#tk"); if (!v) return;
+    if (!top.firstChild) { const g = el("button", "go"), x = el("button", "", "閉じる"); g.type = x.type = "button"; g.onclick = bulkOpen; x.onclick = endTalk; top.append(el("b", "", "見ながら話す"), el("span"), g, x); }
+    // 入力欄は企画ごとに作り直す：前の企画に話した文が、次の企画に入らないように
+    const id = v.k.id, w = el("div"), h = el("div", "h"), r = el("div", "r"), ta = el("textarea"), memo = el("button", "", "メモを見る"), prev = el("button", "", "前へ"), next = el("button", "", cur < list.length - 1 ? "次へ" : "整理");
+    [memo, prev, next].forEach(b => b.type = "button");
+    ta.value = bulk.notes[id] || ""; ta.maxLength = 1500; ta.placeholder = "押して話す（例：冒頭がいいから選出）"; ta.setAttribute("aria-label", v.k.title + "の感想");
+    ta.oninput = () => { ta.value.trim() ? bulk.notes[id] = ta.value : delete bulk.notes[id]; bkKeep(); talkCount(); };
+    ta.onfocus = () => talkHush(true); ta.onblur = () => talkHush(false);
+    ta.onkeydown = e => { if (e.key === "Escape" && !e.isComposing) { e.stopPropagation(); ta.blur(); } };
+    memo.onclick = () => openMemo(v); prev.disabled = cur <= 0;
+    prev.onclick = () => { ta.blur(); go(-1); }; next.onclick = () => { ta.blur(); cur < list.length - 1 ? go(1) : bulkOpen(); };
+    h.append(el("b", "", v.k.title), memo); r.append(prev, ta, next); w.append(h, r);
+    if (document.activeElement && document.activeElement.closest && document.activeElement.closest("#tk")) document.activeElement.blur();
+    box.textContent = ""; box.append(w); talkCount();
+  }
+  // 話した企画を整理する。前に整理したあとで話し直した企画だけ、AIに渡す（直した一覧は消さない）
+  function bulkOpen(){
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    openV = null; $("#sheetTitle").textContent = "確かめて送る"; $("#sheetNote").textContent = ""; sheet.classList.add("open", "bulk");
+    const B = bulk, ol = $("#sheetList"), todo = bkNoted().filter(v => { const c = B.cards.find(c => c.v === v); return !c || c.note !== B.notes[v.k.id]; });
+    if (!todo.length && B.cards.length) return bulkCheck();
+    ol.textContent = ""; const li = el("li", "jf"), st = el("div", "st"), again = bkBtn("もう一度整理する", () => run(true), true), raw = bkBtn("話したままの文で進む", () => run(false)); st.setAttribute("role", "status");
+    li.append(st, again, raw, el("div", "st", "企画の内容と話した内容だけをAI（Gemini）に送ります。企画者の名前は送りません。確かめるまで、企画者には届きません。")); ol.append(li);
+    run(true);
+    async function run(ai){
+      again.style.display = raw.style.display = "none"; st.classList.remove("bad"); st.textContent = ai ? "整理しています…（10秒ほど）" : "読み込んでいます…";
+      const bad = t => { st.textContent = t; st.classList.add("bad"); again.style.display = raw.style.display = ""; };
+      try {
+        const said = todo.map(v => ({ id: v.k.id, text: B.notes[v.k.id] })), [s, d] = await Promise.all([idea({ op: "states", ids: B.vs.map(v => v.k.id) }), ai ? idea({ op: "draft", items: said }) : { ok: true, items: [], rest: "" }]);
+        if (!s.ok || !d.ok) return bad(bkErr(!s.ok ? s : d));
+        B.rest = d.rest || "";
+        B.cards = B.vs.map(v => {
+          const x = s.items.find(y => y.id === v.k.id), old = B.cards.find(c => c.v === v), t = said.find(y => y.id === v.k.id); if (!x) return null;
+          if (!t && old) return old;
+          const g = t && d.items.find(y => y.id === x.id), fb = t ? g && g.fb || (ai && g ? "" : t.text.trim()) : x.fb;
+          return { v, now: x, note: t ? t.text : undefined, judge: g && (g.judge === "選出" || !x.judge) ? g.judge : x.judge, fb: fb || x.fb, said: !!t, send: !!(t && fb),
+            err: (t && ai && !g ? "AIが整理できなかったので、話したままの文です。" : "") + (t && fb && x.fb && x.fb !== fb ? "前に書いた内容があります：" + x.fb : "") };
+        }).filter(Boolean);
+        if (bulk === B && sheet.classList.contains("bulk")) bulkCheck();
+      } catch { bad("つながりませんでした。もう一度押してください。話した内容は残っています。"); }
+    }
+  }
+  function bulkCheck(){
+    const B = bulk, ol = $("#sheetList"), draws = []; ol.textContent = ""; let busy = false;
+    const foot = el("li", "jf"), st = el("div", "st"), save = bkBtn("保存だけする", () => run(false)), send = bkBtn("", () => run(true), true); st.setAttribute("role", "status");
+    if (B.rest) { const li = el("li", "jf"); li.append(el("h3", "", "AIが意味を読み取れなかったところ"), el("p", "", B.rest)); ol.append(li); }
+    const chosen = () => B.cards.filter(c => c.send && c.fb.trim());
+    const paint = () => { draws.forEach(d => d()); const n = chosen().length; send.textContent = "まとめて送る（" + n + "本）"; send.disabled = busy || !n; save.disabled = busy; back.disabled = busy; };
+    const back = bkBtn("話すところに戻る", closeSheet);
+    const rest = B.cards.filter(c => !c.said);
+    B.cards.filter(c => c.said).concat(rest).forEach(c => {
+      if (c === rest[0]) { const li = el("li", "jf"); li.append(el("p", "bk-h", "話していない企画（" + rest.length + "本）")); ol.append(li); }
+      const li = el("li", "jf"), jb = el("div", "jb"), ta = el("textarea"), lab = el("label", "bk-s"), ck = el("input"), note = el("div", "st bad"), info = el("div", "st");
+      jb.setAttribute("role", "group"); jb.setAttribute("aria-label", c.v.k.title + "の判定");
+      const bs = ["選出", "確認済み"].map(j => { const b = el("button", "", j); b.type = "button"; b.onclick = () => { c.judge = c.judge === j ? "" : j; paint(); }; jb.append(b); return b; });
+      ta.value = c.fb; ta.maxLength = 5000; ta.style.minHeight = "84px"; ta.setAttribute("aria-label", c.v.k.title + "のフィードバック"); ta.placeholder = "フィードバック";
+      ta.oninput = () => { c.fb = ta.value; c.send = !!c.fb.trim(); paint(); };
+      ck.type = "checkbox"; ck.onchange = () => { c.send = ck.checked; paint(); }; lab.append(ck, "このフィードバックを送る");
+      draws.push(() => { bs.forEach(b => { b.disabled = busy; b.setAttribute("aria-pressed", String(c.judge === b.textContent)); }); ta.disabled = busy; if (ta.value !== c.fb) ta.value = c.fb; ck.checked = c.send && !!c.fb.trim(); ck.disabled = busy || !c.fb.trim(); note.textContent = c.err;
+        info.textContent = c.now.sent && c.fb.trim() === c.now.fb ? c.now.sent + "に送信済み" : c.now.fb && c.fb.trim() === c.now.fb ? (c.now.by ? c.now.by + "さんが保存・" : "") + "まだ送っていません" : ""; });
+      li.append(el("p", "bk-h", c.v.k.title), jb, ta, lab, info, note); if (c.said) li.append(el("div", "st", "話した内容：" + c.note)); ol.append(li);
+    });
+    foot.append(send, save, back, st, el("div", "st", "送ると、企画者1人に1通で届きます。選出した企画は、締切のあと、ニックネームと企画の内容が企画者さん全員に共有されます。")); ol.append(foot); ol.scrollTop = 0; paint();
+    const take = items => items.forEach(x => { const c = B.cards.find(y => y.now.id === x.id); if (!c) return; c.now = x; const k = c.v.k; k.judge = x.judge; k.fb = x.fb; k.fbn = x.fb ? (x.sent ? 2 : 1) : 0; if (kst) kst[x.id] = [k.judge, k.fbn]; refreshK(c.v); });
+    async function run(go){
+      if (busy) return; const say = (t, bad) => { st.textContent = t; st.classList.toggle("bad", !!bad); }, n = chosen().length;
+      if (go && !confirm(n + "本のフィードバックを、企画者さんに送ります。よろしいですか？")) return;
+      busy = true; B.cards.forEach(c => { c.err = ""; c.fb = c.fb.replace(/\s+$/, ""); }); paint();
+      try {
+        // 「選出」を外すものから先に保存する（1回3本までのため）
+        const w = B.cards.filter(c => c.judge !== c.now.judge || c.fb !== c.now.fb).sort((a, b) => (a.judge === "選出") - (b.judge === "選出")); let ng = 0;
+        for (let i = 0; i < w.length; i += 6) {
+          say("保存しています…（" + i + " / " + w.length + "本）"); const part = w.slice(i, i + 6);
+          const a = await idea({ op: "bulk", items: part.map(c => ({ id: c.now.id, judge: c.judge, jbase: c.now.judge, fb: c.fb, fbase: c.now.fb })) });
+          if (!a.ok) { say(bkErr(a), true); return; }
+          take(a.items); part.forEach(c => { const e = a.err[c.now.id]; if (e) { ng++; c.err = "保存できませんでした。" + e + (c.now.fb !== c.fb && c.now.fb ? "\n今の内容：" + c.now.fb : ""); } });
+        }
+        if (ng) { say(ng + "本を保存できませんでした。赤い文を確かめてください。" + (go ? "まだ1本も送っていません。" : ""), true); return; }
+        ls("bf_talk", null);  // 保存できたので、話した文は端末から消す
+        if (!go) { say("保存しました。まだ企画者さんには送っていません。"); return; }
+        const ids = chosen().filter(c => !c.now.sent).map(c => c.now.id);
+        if (!ids.length) { say("選んだ分は、もう送ってあります。"); return; }
+        say("送っています…"); const a = await idea({ op: "send", ids });
+        if (!a.ok) { say(bkErr(a) + "\n保存は終わっています。", true); return; }
+        take(a.items);
+        if (a.left) { say(a.sent + "本を送りました。" + a.left + "本は送れませんでした。もう一度「まとめて送る」を押してください。", true); return; }
+        bulk = null; closeSheet(); endTalk(); toast(a.sent + "本のフィードバックを送りました");
+      } catch { say("終わったか確かめられませんでした。ページを読み込み直して、送信済みになっているか確かめてください。話した内容は残っています。", true); }
+      finally { busy = false; paint(); }
+    }
+  }
+  const closeSheet = () => sheet.classList.remove("open", "bulk");
   sheet.querySelector(".scrim").onclick = closeSheet; $("#sheetClose").onclick = closeSheet;
   // シートを下に引っ張って閉じる
   (() => {
@@ -745,6 +905,7 @@ body.snd .gbtn{visibility:hidden}
     box.append(el("h2", "", list.length ? "ここまでです" : kv ? (kikaku.length ? "この条件の提出はありません" : "企画者からの提出はまだありません") : (f.view === "unseen" ? "この条件の動画はすべて見ました" : "該当する動画がありません")));
     box.append(el("p", "", kv ? "企画者コミュニティから提出された企画。1時間ごとに更新されます" : "1時間ごとに新しい動画が追加されます"));
     if (f.view === "unseen") { const b = el("button", "", "見た動画も表示する"); b.onclick = () => setFilter("view", "all"); box.append(b); }
+    if (talk) { box.textContent = ""; box.append(el("h2", "", "全部見ました"), el("p", "", "話し終わったら、整理して確かめます")); const b = el("button", "", "整理する"); b.onclick = bulkOpen; box.append(b); }
     end.append(box); feed.append(end);
     start = Math.min(start, Math.max(0, slides.length - 1));
     feed.scrollTop = slides[start] ? slides[start].offsetTop : 0;
@@ -799,7 +960,7 @@ body.snd .gbtn{visibility:hidden}
     b.title = g ? "1本ずつ表示" : "一覧表示";
   }
   function toggleMode(){
-    if (f.view === "sounds") return;
+    if (talk || f.view === "sounds") return;
     const at = cur;
     if (mode === "grid") { mode = "one"; saveMode(); render(Math.max(0, at)); }
     else { mode = "grid"; saveMode(); render(); cur = -1; }
@@ -850,6 +1011,7 @@ body.snd .gbtn{visibility:hidden}
     // （見ない動画まで読み込むと、TikTok側の読み込み制限にかかって再生されなくなるため）
     stop(); [...frames.keys()].forEach(dropFrame);
     armCurrent(i);
+    if (talk) talkDraw();
   }
   function updateMeta(){
     $("#count").innerHTML = slides.length ? `<b>${cur + 1}</b> / ${slides.length}本` : "0本";
@@ -997,6 +1159,7 @@ body.snd .gbtn{visibility:hidden}
     return true;
   }
   function setSound(on, fromPlayer){
+    hushed = false;  // 話している間に自分で音を変えたら、その設定を優先する
     soundOn = on;
     try { localStorage.setItem("bf_sound2", on ? "1" : "0"); } catch {}
     document.querySelectorAll(".act.snd").forEach(b => { b.innerHTML = svg(on ? "soundOn" : "soundOff"); b.append(el("span", "l", on ? "音あり" : "音なし")); b.setAttribute("aria-label", on ? "音を消す" : "音を出す"); });
