@@ -474,7 +474,7 @@ body.snd .gbtn{visibility:hidden}
       s.onchange = () => { f[key] = typeof base === "number" ? +s.value : s.value; save(); applyFilters(); }; box.append(s);
     };
     pick("kd", "期間", [[14, "14日以内"], [30, "30日以内"], [90, "90日以内"], [0, "すべての期間"]], 14);
-    pick("kj", "判定", [["", "判定"], ["-", "未確認"]].concat(["採用", "GOOD", "確認済み", "◎", "○", "△"].filter(j => kikaku.some(v => v.k.judge === j)).map(j => [j, j])), "");
+    pick("kj", "判定", [["", "判定"], ["-", "未確認"]].concat(["GOOD", "確認済み", "◎", "○", "△"].filter(j => kikaku.some(v => v.k.judge === j)).map(j => [j, j])), "");
     const nicks = [...new Set(kikaku.map(v => v.k.nick || NONICK))].sort((a, b) => (a === NONICK) - (b === NONICK) || a.localeCompare(b, "ja"));
     if (nicks.some(n => n !== NONICK)) pick("kw", "企画者", [["", "企画者"]].concat(nicks.map(n => [n, n])), ""); else f.kw = "";
     box.append(el("span", "sep"));
@@ -660,13 +660,13 @@ body.snd .gbtn{visibility:hidden}
     let now = null, busy = true;
     st.setAttribute("role", "status"); jb.setAttribute("role", "group"); jb.setAttribute("aria-label", "判定");
     ta.setAttribute("aria-label", "フィードバック"); ta.maxLength = 5000; ta.placeholder = "良かった点や、次に直してほしい点";
-    const bs = ["採用", "GOOD", "確認済み"].map(j => { const b = el("button", "", j); b.type = "button"; b.onclick = () => save("rate", now.judge === j ? "" : j); jb.append(b); return b; });
+    const bs = ["GOOD", "確認済み"].map(j => { const b = el("button", "", j); b.type = "button"; b.onclick = () => save("rate", now.judge === j ? "" : j); jb.append(b); return b; });
     sv.type = "button"; sv.onclick = () => save("fb", ta.value.replace(/\s+$/, ""));
     const dirty = () => !!now && ta.value.replace(/\s+$/, "") !== now.fb;
     const draw = () => {
       bs.forEach(b => { b.disabled = busy || !now; b.setAttribute("aria-pressed", String(!!now && now.judge === b.textContent)); });
       ta.disabled = !now; sv.disabled = busy || !dirty();
-      pub.textContent = now && (now.judge === "採用" || now.judge === "GOOD") ? "採用とGOODの企画は、締切のあと、ニックネームと企画の内容が企画者さん全員に共有されます。フィードバックは本人だけに届きます。" : "";
+      pub.textContent = now && now.judge === "GOOD" ? "選んだ企画は、締切のあと、ニックネームと企画の内容が企画者さん全員に共有されます。フィードバックは本人だけに届きます。" : "";
     };
     const say = (t, bad) => { st.textContent = t; st.classList.toggle("bad", !!bad); };
     const info = () => !now.fb ? "" : now.sent ? now.sent + "に送信済み。書き直すと、もう一度送れます。" : (now.by ? now.by + "さんが保存・" : "") + "まだ送っていません。企画者管理の「FBを送る」から送れます。";
@@ -691,7 +691,7 @@ body.snd .gbtn{visibility:hidden}
         const a = await idea({ op, id: v.k.id, value, base: op === "rate" ? now.judge : now.fb });
         if (a.full) {  // その回の3本がもう決まっている：まだ保存していない
           const typed = dirty(); take(a); if (!typed) ta.value = now.fb;
-          say("保存していません。" + a.due + "締切の回は、もう「" + value + "」が" + a.full.length + "本あります。\n・" + a.full.join("\n・") + "\n入れ替えるときは、先にどれか1本の「" + value + "」を外してください。", true);
+          say("保存していません。" + a.due + "締切の回は、もう" + a.full.length + "本選んでいます。\n・" + a.full.join("\n・") + "\n入れ替えるときは、先にどれか1本の「GOOD」を外してください。", true);
           return;
         }
         if (a.changed) {  // ほかの人が先に変えていた：上書きせず、今の内容を見せる
@@ -798,7 +798,7 @@ body.snd .gbtn{visibility:hidden}
     // 入力欄は企画ごとに作り直す：前の企画に話した文が、次の企画に入らないように
     const id = v.k.id, w = el("div"), h = el("div", "h"), r = el("div", "r"), ta = el("textarea"), memo = el("button", "", "メモを見る"), prev = el("button", "", "前へ"), next = el("button", "", cur < list.length - 1 ? "次へ" : "整理");
     [memo, prev, next].forEach(b => b.type = "button");
-    ta.value = bulk.notes[id] || ""; ta.maxLength = 1500; ta.placeholder = "押して話す（例：冒頭がいいから採用）"; ta.setAttribute("aria-label", v.k.title + "の感想");
+    ta.value = bulk.notes[id] || ""; ta.maxLength = 1500; ta.placeholder = "押して話す（例：冒頭がいいからGOOD）"; ta.setAttribute("aria-label", v.k.title + "の感想");
     ta.oninput = () => { ta.value.trim() ? bulk.notes[id] = ta.value : delete bulk.notes[id]; bkKeep(); talkCount(); };
     ta.onfocus = () => talkHush(true); ta.onblur = () => talkHush(false);
     ta.onkeydown = e => { if (e.key === "Escape" && !e.isComposing) { e.stopPropagation(); ta.blur(); } };
@@ -828,7 +828,7 @@ body.snd .gbtn{visibility:hidden}
           const x = s.items.find(y => y.id === v.k.id), old = B.cards.find(c => c.v === v), t = said.find(y => y.id === v.k.id); if (!x) return null;
           if (!t && old) return old;
           const g = t && d.items.find(y => y.id === x.id), fb = t ? g && g.fb || (ai && g ? "" : t.text.trim()) : x.fb;
-          return { v, now: x, note: t ? t.text : undefined, judge: g && (g.judge === "採用" || g.judge === "GOOD" && x.judge !== "採用" || !x.judge) ? g.judge : x.judge, fb: fb || x.fb, said: !!t, send: !!(t && fb),
+          return { v, now: x, note: t ? t.text : undefined, judge: g && (g.judge === "GOOD" || !x.judge) ? g.judge : x.judge, fb: fb || x.fb, said: !!t, send: !!(t && fb),
             err: (t && ai && !g ? "AIが整理できなかったので、話したままの文です。" : "") + (t && fb && x.fb && x.fb !== fb ? "前に書いた内容があります：" + x.fb : "") };
         }).filter(Boolean);
         if (bulk === B && sheet.classList.contains("bulk")) bulkCheck();
@@ -847,7 +847,7 @@ body.snd .gbtn{visibility:hidden}
       if (c === rest[0]) { const li = el("li", "jf"); li.append(el("p", "bk-h", "話していない企画（" + rest.length + "本）")); ol.append(li); }
       const li = el("li", "jf"), jb = el("div", "jb"), ta = el("textarea"), lab = el("label", "bk-s"), ck = el("input"), note = el("div", "st bad"), info = el("div", "st");
       jb.setAttribute("role", "group"); jb.setAttribute("aria-label", c.v.k.title + "の判定");
-      const bs = ["採用", "GOOD", "確認済み"].map(j => { const b = el("button", "", j); b.type = "button"; b.onclick = () => { c.judge = c.judge === j ? "" : j; paint(); }; jb.append(b); return b; });
+      const bs = ["GOOD", "確認済み"].map(j => { const b = el("button", "", j); b.type = "button"; b.onclick = () => { c.judge = c.judge === j ? "" : j; paint(); }; jb.append(b); return b; });
       ta.value = c.fb; ta.maxLength = 5000; ta.style.minHeight = "84px"; ta.setAttribute("aria-label", c.v.k.title + "のフィードバック"); ta.placeholder = "フィードバック";
       ta.oninput = () => { c.fb = ta.value; c.send = !!c.fb.trim(); paint(); };
       ck.type = "checkbox"; ck.onchange = () => { c.send = ck.checked; paint(); }; lab.append(ck, "このフィードバックを送る");
@@ -855,15 +855,15 @@ body.snd .gbtn{visibility:hidden}
         info.textContent = c.now.sent && c.fb.trim() === c.now.fb ? c.now.sent + "に送信済み" : c.now.fb && c.fb.trim() === c.now.fb ? (c.now.by ? c.now.by + "さんが保存・" : "") + "まだ送っていません" : ""; });
       li.append(el("p", "bk-h", c.v.k.title), jb, ta, lab, info, note); if (c.said) li.append(el("div", "st", "話した内容：" + c.note)); ol.append(li);
     });
-    foot.append(send, save, back, st, el("div", "st", "送ると、企画者1人に1通で届きます。採用とGOODの企画は、締切のあと、ニックネームと企画の内容が企画者さん全員に共有されます。")); ol.append(foot); ol.scrollTop = 0; paint();
+    foot.append(send, save, back, st, el("div", "st", "送ると、企画者1人に1通で届きます。GOODした企画は、締切のあと、ニックネームと企画の内容が企画者さん全員に共有されます。")); ol.append(foot); ol.scrollTop = 0; paint();
     const take = items => items.forEach(x => { const c = B.cards.find(y => y.now.id === x.id); if (!c) return; c.now = x; const k = c.v.k; k.judge = x.judge; k.fb = x.fb; k.fbn = x.fb ? (x.sent ? 2 : 1) : 0; if (kst) kst[x.id] = [k.judge, k.fbn]; refreshK(c.v); });
     async function run(go){
       if (busy) return; const say = (t, bad) => { st.textContent = t; st.classList.toggle("bad", !!bad); }, n = chosen().length;
       if (go && !confirm(n + "本のフィードバックを、企画者さんに送ります。よろしいですか？")) return;
       busy = true; B.cards.forEach(c => { c.err = ""; c.fb = c.fb.replace(/\s+$/, ""); }); paint();
       try {
-        // 外すものから先に保存する（採用とGOODは、それぞれ1回3本までのため）
-        const w = B.cards.filter(c => c.judge !== c.now.judge || c.fb !== c.now.fb).sort((a, b) => ["GOOD", "採用"].indexOf(a.judge) - ["GOOD", "採用"].indexOf(b.judge)); let ng = 0;
+        // 「GOOD」を外すものから先に保存する（1回3本までのため）
+        const w = B.cards.filter(c => c.judge !== c.now.judge || c.fb !== c.now.fb).sort((a, b) => (a.judge === "GOOD") - (b.judge === "GOOD")); let ng = 0;
         for (let i = 0; i < w.length; i += 6) {
           say("保存しています…（" + i + " / " + w.length + "本）"); const part = w.slice(i, i + 6);
           const a = await idea({ op: "bulk", items: part.map(c => ({ id: c.now.id, judge: c.judge, jbase: c.now.judge, fb: c.fb, fbase: c.now.fb })) });
