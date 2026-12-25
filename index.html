@@ -337,8 +337,7 @@ body.snd .gbtn{visibility:hidden}
 <body>
 <header class="top">
   <div class="tabs" role="toolbar" aria-label="表示">
-    <button class="tab" data-f="view" data-v="unseen" aria-pressed="true">未見</button>
-    <button class="tab" data-f="view" data-v="all" aria-pressed="false">すべて</button>
+    <button class="tab" data-f="view" data-v="all" aria-pressed="true">すべて</button>
     <button class="tab" data-f="view" data-v="saved" aria-pressed="false">保存</button>
     <button class="tab" data-f="view" data-v="sounds" aria-pressed="false">音源</button>
     <button class="tab" data-f="view" data-v="kikaku" aria-pressed="false">企画者</button>
@@ -383,8 +382,8 @@ body.snd .gbtn{visibility:hidden}
     get(k){ try { return new Set(JSON.parse(localStorage.getItem(k) || "[]")); } catch { return new Set(); } },
     set(k, s){ try { localStorage.setItem(k, JSON.stringify([...s])); } catch {} }
   };
-  const seen = store.get("bf_seen"), saved = store.get("bf_saved");
-  const f = { view: "unseen", region: "all", m100: false, hot: false, jpc: false, nv: false, cs: false, genre: "", days: 14, music: "", sort: "found", kinds: [], kj: "", kw: "", kd: 14 };
+  const saved = store.get("bf_saved");
+  const f = { view: "all", region: "all", m100: false, hot: false, jpc: false, nv: false, cs: false, genre: "", days: 14, music: "", sort: "found", kinds: [], kj: "", kw: "", kd: 14 };
   let talk = false, bulk = null;  // 見ながら話す（下の「まとめて話す」）
   let all = [], list = [], sounds = [], kikaku = [], slides = [], cur = -1, io;
   // 表示の形：one＝縦に1本ずつ／grid＝一覧
@@ -445,7 +444,7 @@ body.snd .gbtn{visibility:hidden}
     const now = Date.now(), lim = f.days * 864e5;
     list = all.filter(v =>
       (now - new Date(v.posted)) <= lim &&
-      (f.view === "all" || (f.view === "unseen" ? !seen.has(v.id) : saved.has(v.id))) &&
+      (f.view === "all" || saved.has(v.id)) &&
       (f.region === "all" || (f.region === "jp" ? !isOv(v) : isOv(v))) &&
       (!f.m100 || v.plays >= 1e6) && (!f.hot || v.music_count >= 3) &&
       (!f.jpc || v.c_lang === "🇯🇵日本語多め") &&
@@ -491,7 +490,7 @@ body.snd .gbtn{visibility:hidden}
 
   // 音源タブ：2本以上で使われている音源を、直近3日に増えた本数の順に
   function renderSounds(){
-    stop(); if (io) io.disconnect(); if (gridIo) gridIo.disconnect(); [...frames.keys()].forEach(dropFrame);
+    stop(); if (io) io.disconnect(); [...frames.keys()].forEach(dropFrame);
     feed.textContent = ""; slides = []; cur = -1;
     $("#chip").classList.remove("on");
     $("#count").textContent = sounds.length + "音源";
@@ -902,9 +901,8 @@ body.snd .gbtn{visibility:hidden}
     slides = list.map((v, i) => { const s = el("section", "slide"); s.dataset.i = i; feed.append(s); return s; });
     const end = el("section", "end"); const box = el("div");
     const kv = f.view === "kikaku";
-    box.append(el("h2", "", list.length ? "ここまでです" : kv ? (kikaku.length ? "この条件の提出はありません" : "企画者からの提出はまだありません") : (f.view === "unseen" ? "この条件の動画はすべて見ました" : "該当する動画がありません")));
+    box.append(el("h2", "", list.length ? "ここまでです" : kv ? (kikaku.length ? "この条件の提出はありません" : "企画者からの提出はまだありません") : "該当する動画がありません"));
     box.append(el("p", "", kv ? "企画者コミュニティから提出された企画。1時間ごとに更新されます" : "1時間ごとに新しい動画が追加されます"));
-    if (f.view === "unseen") { const b = el("button", "", "見た動画も表示する"); b.onclick = () => setFilter("view", "all"); box.append(b); }
     if (talk) { box.textContent = ""; box.append(el("h2", "", "全部見ました"), el("p", "", "話し終わったら、整理して確かめます")); const b = el("button", "", "整理する"); b.onclick = bulkOpen; box.append(b); }
     end.append(box); feed.append(end);
     start = Math.min(start, Math.max(0, slides.length - 1));
@@ -915,20 +913,13 @@ body.snd .gbtn{visibility:hidden}
   }
 
   // 一覧：サムネを並べる。TikTokには何も読み込みに行かないので止まらない
-  let gridIo;
   function renderGrid(){
-    stop(); if (io) io.disconnect(); if (gridIo) gridIo.disconnect();
+    stop(); if (io) io.disconnect();
     [...frames.keys()].forEach(dropFrame);
     feed.textContent = ""; slides = [];
     $("#count").textContent = list.length + "本";
     $("#prev").disabled = $("#next").disabled = true;
     const g = el("div", "grid");
-    // 画面に出たタイルは「見た」にする（縦スワイプで画面に出たときと同じ扱い）
-    gridIo = new IntersectionObserver(es => es.forEach(e => {
-      if (!e.isIntersecting) return;
-      const v = list[+e.target.dataset.i]; gridIo.unobserve(e.target);
-      if (v && !seen.has(v.id)) { seen.add(v.id); store.set("bf_seen", seen); }
-    }), { root: feed, threshold: [0.6] });
     list.forEach((v, i) => {
       const t = el("button", "tile" + (i === cur ? " cur" : "")); t.type = "button"; t.dataset.i = i;
       t.setAttribute("aria-label", v.nov ? v.name + " " + v.k.title : v.name + " " + man(v.plays) + "回再生");
@@ -942,11 +933,10 @@ body.snd .gbtn{visibility:hidden}
       ov.append(pl, el("span", "tt", v.k ? v.k.title : (v.desc || v.name)));
       t.append(ov);
       t.onclick = () => { mode = "one"; saveMode(); render(i, true); };
-      g.append(t); gridIo.observe(t);
+      g.append(t);
     });
     const end = el("div", "gend");
-    end.append(list.length ? "ここまでです" : f.view === "kikaku" ? "企画者からの提出はまだありません" : f.view === "unseen" ? "この条件の動画はすべて見ました" : "該当する動画がありません");
-    if (f.view === "unseen") { end.append(el("br")); const b = el("button", "", "見た動画も表示する"); b.onclick = () => setFilter("view", "all"); end.append(b); }
+    end.append(list.length ? "ここまでです" : f.view === "kikaku" ? "企画者からの提出はまだありません" : "該当する動画がありません");
     g.append(end);
     feed.append(g);
     const c = g.querySelector(".tile.cur");
@@ -1001,8 +991,6 @@ body.snd .gbtn{visibility:hidden}
   function focusSlide(i){
     if (i === cur || !slides[i]) return;
     cur = i;
-    // 画面に出たら、一瞬でも「見た」にする
-    const sv = list[i]; if (sv && !seen.has(sv.id)) { seen.add(sv.id); store.set("bf_seen", seen); }
     // プレーヤーは「今の1本」と「先読みの2本」だけ残す（スマホのメモリを使いすぎない）
     [...frames.keys()].forEach(k => { if (k < i || k > i + preloadN()) dropFrame(k); });
     slides.forEach((s, j) => { if (Math.abs(j - i) <= 2) fill(s); else if (Math.abs(j - i) > 4) empty(s); });
@@ -1393,6 +1381,7 @@ body.snd .gbtn{visibility:hidden}
     $("#updated").textContent = d.updated ? md(d.updated) + " " + d.updated.slice(11, 16) + " 更新" : "";
     [...new Set(all.flatMap(v => v.genre || []))].sort().forEach(g => { const o = el("option", "", g); o.value = g; $("#genre").append(o); });
     try { Object.assign(f, JSON.parse(localStorage.getItem("bf_filters") || "{}")); } catch {}
+    if (f.view === "unseen") f.view = "all";  // なくした「未見」を開いていた人
     if (/^#kikaku/.test(location.hash)) f.view = "kikaku";  // 管理画面の「リサーチフィードで中身を見る」から開いたとき
     const want = (/^#kikaku=(\w+)$/.exec(location.hash) || [])[1];  // 管理画面から、企画を1つ選んで開いたとき
     if (want) Object.assign(f, { kinds: [], kj: "", kw: "", kd: 0, sort: "found" });
