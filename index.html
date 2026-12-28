@@ -129,6 +129,8 @@ select.fl option{background:#111;color:#fff}
 .jf .jb button{height:44px;border:1px solid var(--line);border-radius:6px;font-size:14px;font-weight:700;color:var(--fg)}
 .jf .jb button[aria-pressed="true"]{background:var(--fg);color:var(--bg);border-color:var(--fg)}
 .jf textarea{display:block;width:100%;box-sizing:border-box;min-height:104px;padding:10px 12px;border:1px solid var(--line);border-radius:6px;background:var(--raise);color:var(--fg);font:16px/1.6 var(--font);resize:vertical}
+.jf button{transition:transform .12s ease-out}
+.jf button:not(:disabled):active{transform:scale(.97)}
 .jf .sv{width:100%;height:44px;margin-top:8px;border-radius:6px;background:var(--fg);color:var(--bg);font-size:14px;font-weight:700}
 .jf button:disabled,.jf textarea:disabled{opacity:.45}
 .jf .st{white-space:pre-wrap;margin-top:8px;font-size:12px;line-height:1.6;color:var(--muted)}
@@ -214,8 +216,8 @@ select.fl option{background:#111;color:#fff}
 }
 
 /* コメント一覧（下から出るシート） */
-.sheet{position:fixed;inset:0;z-index:50;visibility:hidden}
-.sheet.open{visibility:visible}
+.sheet{position:fixed;inset:0;z-index:50;visibility:hidden;pointer-events:none;transition:visibility 0s .3s}
+.sheet.open{visibility:visible;pointer-events:auto;transition-delay:0s}
 .sheet .scrim{position:absolute;inset:0;background:rgba(0,0,0,.6);opacity:0;transition:opacity .2s}
 .sheet.open .scrim{opacity:1}
 .sheet .panel{position:absolute;left:0;right:0;bottom:0;max-height:72%;background:var(--panel);border-radius:12px 12px 0 0;display:flex;flex-direction:column;
@@ -230,7 +232,7 @@ select.fl option{background:#111;color:#fff}
 .sheet li{display:flex;gap:14px;padding:12px 0;border-bottom:1px solid rgba(255,255,255,.06);font-size:13.5px;line-height:1.6}
 .sheet li p{margin:0;flex:1;word-break:break-word}
 .sheet li span{flex:none;color:var(--dim);font-size:11px;font-variant-numeric:tabular-nums;padding-top:3px}
-.sheet.bulk .panel{max-height:92%}
+.sheet.bulk .panel,.sheet.bk .panel{max-height:92%}
 .bk-h{margin:0 0 6px;font-size:14px;font-weight:700;line-height:1.5}.bk-s{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:12px;color:var(--muted)}.bk-s input{width:18px;height:18px;accent-color:#fff}
 .sheet li.jf .bk-b{width:100%;height:44px;margin-top:8px;border:1px solid var(--line);border-radius:6px;font-size:14px;font-weight:700}
 .sheet .none{display:block;color:var(--muted);font-size:13px;padding:28px 0;text-align:center;border:0}
@@ -238,7 +240,7 @@ select.fl option{background:#111;color:#fff}
 @media (min-width:760px){
   .sheet .panel{left:auto;top:0;width:400px;max-height:none;border-radius:0;transform:translateX(100%)}
   .sheet .grab{display:none}
-  .sheet.bulk .panel{width:560px;max-height:none}
+  .sheet.bulk .panel,.sheet.bk .panel{width:560px;max-height:none}
 }
 
 /* 見ながら話す：動画の下に、いま見ている企画の入力欄を出す */
@@ -656,16 +658,17 @@ body.snd .gbtn{visibility:hidden}
   }
   function judgeBox(v){
     const li = el("li", "jf"), jb = el("div", "jb"), ta = el("textarea"), sv = el("button", "sv", "フィードバックを保存"), st = el("div", "st", "今の状態を確かめています…"), pub = el("div", "st");
-    let now = null, busy = true;
+    let now = null, busy = true, pend = null;  // pend＝押したけれど、まだ保存が終わっていない判定
     st.setAttribute("role", "status"); jb.setAttribute("role", "group"); jb.setAttribute("aria-label", "判定");
     ta.setAttribute("aria-label", "フィードバック"); ta.maxLength = 5000; ta.placeholder = "良かった点や、次に直してほしい点";
-    const bs = ["GOOD", "確認済み"].map(j => { const b = el("button", "", j); b.type = "button"; b.onclick = () => save("rate", now.judge === j ? "" : j); jb.append(b); return b; });
+    const bs = ["GOOD", "確認済み"].map(j => { const b = el("button", "", j); b.type = "button"; b.onclick = () => rate(j); jb.append(b); return b; });
     sv.type = "button"; sv.onclick = () => save("fb", ta.value.replace(/\s+$/, ""));
     const dirty = () => !!now && ta.value.replace(/\s+$/, "") !== now.fb;
+    const shown = () => pend !== null ? pend : now.judge;
     const draw = () => {
-      bs.forEach(b => { b.disabled = busy || !now; b.setAttribute("aria-pressed", String(!!now && now.judge === b.textContent)); });
+      bs.forEach(b => { b.disabled = !now || (busy && pend === null); b.setAttribute("aria-pressed", String(!!now && shown() === b.textContent)); });
       ta.disabled = !now; sv.disabled = busy || !dirty();
-      pub.textContent = now && now.judge === "GOOD" ? "選んだ企画は、締切のあと、ニックネームと企画の内容が企画者さん全員に共有されます。フィードバックは本人だけに届きます。" : "";
+      pub.textContent = now && shown() === "GOOD" ? "選んだ企画は、締切のあと、ニックネームと企画の内容が企画者さん全員に共有されます。フィードバックは本人だけに届きます。" : "";
     };
     const say = (t, bad) => { st.textContent = t; st.classList.toggle("bad", !!bad); };
     const info = () => !now.fb ? "" : now.sent ? now.sent + "に送信済み。書き直すと、もう一度送れます。" : (now.by ? now.by + "さんが保存・" : "") + "まだ送っていません。企画者管理の「FBを送る」から送れます。";
@@ -682,6 +685,19 @@ body.snd .gbtn{visibility:hidden}
       } catch { say("つながりませんでした。", true); const b = el("button", "", "もう一度読み込む"); b.type = "button"; b.style.textDecoration = "underline"; b.onclick = read; st.append(b); }
       finally { busy = false; draw(); }
     }
+    async function rate(j){
+      if (!now || (busy && pend === null)) return;
+      const going = pend !== null;
+      pend = shown() === j ? "" : j; draw();
+      if (going) return;  // 保存中に押し直した分は、いまの保存が終わったら続けて送る
+      while (pend !== null && pend !== now.judge) {
+        const want = pend, ok = await save("rate", want);
+        if (!ok || pend === want) pend = null;
+        if (!ok && !(li.isConnected && sheet.classList.contains("open"))) toast("判定を保存できませんでした");  // シートを閉じたあとでも気づけるように
+      }
+      pend = null; draw();
+    }
+    // 保存できたら true
     async function save(op, value){
       if (busy || !now) return;
       busy = true; draw(); say("保存しています…");
@@ -706,6 +722,7 @@ body.snd .gbtn{visibility:hidden}
         if (!typed) ta.value = now.fb;
         keep();
         say(op === "rate" ? (now.judge ? "「" + now.judge + "」で保存しました。" : "判定を取り消しました。") : now.fb ? "保存しました。" + info() : "フィードバックを消しました。");
+        return true;
       } catch { say("保存できたか確かめられませんでした。もう一度押してください。", true); }
       finally { busy = false; draw(); }
     }
@@ -715,6 +732,11 @@ body.snd .gbtn{visibility:hidden}
   }
 
   const sheet = $("#sheet");
+  // 指の速さ（px/ミリ秒）。離す直前の0.1秒だけで測る
+  const tracker = () => { const p = []; return {
+    add(y){ const t = performance.now(); p.push([t, y]); while (p.length > 2 && t - p[0][0] > 100) p.shift(); },
+    v(){ const a = p[0], b = p[p.length - 1]; return p.length < 2 || performance.now() - b[0] > 80 ? 0 : (b[1] - a[1]) / Math.max(8, b[0] - a[0]); }
+  }; };
   // 企画タブ：企画者のメモ（タイトル・なぜバズっているか・バズった流れ）を全文で
   let openV = null;
   function openMemo(v){
@@ -883,14 +905,50 @@ body.snd .gbtn{visibility:hidden}
       finally { busy = false; paint(); }
     }
   }
-  const closeSheet = () => sheet.classList.remove("open", "bulk");
+  const closeSheet = () => {
+    if (!sheet.classList.contains("open")) return;
+    if (sheet.contains(document.activeElement)) document.activeElement.blur();
+    sheet.classList.toggle("bk", sheet.classList.contains("bulk"));  // 閉じきるまで大きさを変えない
+    sheet.classList.remove("open", "bulk");
+  };
+  new MutationObserver(() => { if (sheet.classList.contains("open") && sheet.classList.contains("bk")) sheet.classList.remove("bk"); }).observe(sheet, { attributes: true, attributeFilter: ["class"] });
   sheet.querySelector(".scrim").onclick = closeSheet; $("#sheetClose").onclick = closeSheet;
-  // シートを下に引っ張って閉じる
+  // シートを引っ張って閉じる（スマホは下へ、横長の画面は右へ）。離した瞬間の速さも見るので、軽く弾いても閉じる
   (() => {
-    const panel = sheet.querySelector(".panel"); let y0 = null, dy = 0;
-    panel.addEventListener("touchstart", e => { if (!e.target.closest("textarea") && $("#sheetList").scrollTop <= 0) { y0 = e.touches[0].clientY; dy = 0; panel.style.transition = "none"; } }, { passive: true });
-    panel.addEventListener("touchmove", e => { if (y0 == null) return; dy = Math.max(0, e.touches[0].clientY - y0); panel.style.transform = dy ? `translateY(${dy}px)` : ""; }, { passive: true });
-    panel.addEventListener("touchend", () => { if (y0 == null) return; panel.style.transition = ""; panel.style.transform = ""; if (dy > 90) closeSheet(); y0 = null; });
+    const panel = sheet.querySelector(".panel"); let g = null;
+    const at = e => g.wide ? e.touches[0].clientX : e.touches[0].clientY;
+    panel.addEventListener("touchstart", e => {
+      g = null;
+      if (e.touches.length !== 1 || e.target.closest("textarea,input")) return;
+      const wide = innerWidth >= 760;
+      if (!wide && e.target.closest("#sheetList") && $("#sheetList").scrollTop > 0) return;
+      g = { wide, x: e.touches[0].clientX, y: e.touches[0].clientY, on: false, d: 0, tr: tracker() };
+      g.s = at(e); g.tr.add(g.s);
+    }, { passive: true });
+    panel.addEventListener("touchmove", e => {
+      if (!g) return;
+      const dx = e.touches[0].clientX - g.x, dy = e.touches[0].clientY - g.y, main = g.wide ? dx : dy, side = g.wide ? dy : dx;
+      if (!g.on) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) < 8) return;
+        if (main <= Math.abs(side)) { g = null; return; }  // 一覧のスクロールなど、閉じる向きではない
+        const m = new DOMMatrix(getComputedStyle(panel).transform);  // 開く途中でつかんでも、いまの位置から続ける
+        g.on = true; g.base = g.wide ? m.m41 : m.m42; panel.style.transition = "none";
+      }
+      if (e.cancelable) e.preventDefault();
+      g.d = Math.max(0, g.base + at(e) - g.s); g.tr.add(at(e));
+      panel.style.transform = g.wide ? `translateX(${g.d}px)` : `translateY(${g.d}px)`;
+    }, { passive: false });
+    const end = e => {
+      if (!g || !g.on) { g = null; return; }
+      const v = e.type === "touchcancel" ? 0 : g.tr.v(), size = g.wide ? panel.offsetWidth : panel.offsetHeight;
+      const shut = e.type !== "touchcancel" && g.d + v * 150 > 90;
+      const ms = shut && v > 0 ? Math.min(280, Math.max(160, 4 * (size - g.d) / v)) : 280;  // 速く弾いたら速く閉じる
+      panel.style.transition = `transform ${ms}ms cubic-bezier(.2,.8,.2,1)`; panel.style.transform = "";
+      if (shut) closeSheet();
+      g = null;
+    };
+    panel.addEventListener("touchend", end); panel.addEventListener("touchcancel", end);
+    panel.addEventListener("transitionend", e => { if (e.target === panel && !(g && g.on)) panel.style.transition = ""; });
   })();
 
   function render(start = 0, autoplay){
@@ -1223,30 +1281,57 @@ body.snd .gbtn{visibility:hidden}
     }), { root: feed, threshold: [0.6] });
     slides.forEach(s => io.observe(s));
   }
-  // スマホのスワイプ：指に合わせて動かし、少し弾くか3割以上動かしたら1本進む（TikTokと同じ感覚）
+  // スマホのスワイプ：指に合わせて動かし、弾くか3割以上動かしたら1本進む。離した瞬間の速さのまま続けて動く
   (() => {
-    let y0 = null, t0 = 0, s0 = 0, y = 0, snapT;
+    let g = null, run = null;  // run＝動いている途中（to＝行き先の番号）
+    const calm = matchMedia("(prefers-reduced-motion:reduce)");
+    const maxTop = () => { const last = feed.querySelector(".end"); return last ? last.offsetTop : Math.max(0, (slides.length - 1) * feed.clientHeight); };
+    const soft = (o, h) => o * h * .55 / (h + .55 * Math.abs(o));  // 端では、引くほど重くなる
+    const pull = (box, y) => { if (box) { box.style.transition = "none"; box.style.transform = y ? `translateY(${y}px)` : ""; } };
+    const back = box => { if (box) { box.style.transition = "transform .35s cubic-bezier(.2,.8,.2,1)"; box.style.transform = ""; } };
+    const halt = () => { if (run) { cancelAnimationFrame(run.id); run = null; } };
+    function glide(to, top, v){  // v＝スクロール方向の速さ（px/ミリ秒）
+      halt();
+      const from = feed.scrollTop, x0 = from - top, w = 2 * Math.PI / 340, B = v + w * x0, t0 = performance.now(), sl = slides;
+      const done = () => { feed.scrollTop = top; run = null; feed.style.scrollSnapType = ""; };
+      if (Math.abs(x0) < 1 || calm.matches) return done();
+      run = { to };
+      const step = now => {
+        if (sl !== slides || mode !== "one") { run = null; feed.style.scrollSnapType = ""; return; }  // 途中で並びが変わった
+        const t = Math.max(0, now - t0), x = (x0 + B * t) * Math.exp(-w * t);
+        if ((t > 0 && x * x0 <= 0) || Math.abs(x) < .5 || t > 900) return done();
+        feed.scrollTop = top + x; run.id = requestAnimationFrame(step);
+      };
+      run.id = requestAnimationFrame(step);
+    }
     feed.addEventListener("touchstart", e => {
-      if (e.touches.length !== 1 || !e.target.closest(".slide")) { y0 = null; return; }
-      clearTimeout(snapT);
-      y0 = y = e.touches[0].clientY; t0 = performance.now(); s0 = feed.scrollTop;
-      feed.style.scrollSnapType = "none";
+      if (e.touches.length !== 1 || !e.target.closest(".slide")) { if (g) end(); return; }
+      const h = feed.clientHeight, top = feed.scrollTop, from = run ? run.to : Math.round(top / h);
+      halt();  // 動いている途中でも、その場でつかめる
+      g = { y0: e.touches[0].clientY, y: e.touches[0].clientY, s0: top, from, h, max: maxTop(), box: null, tr: tracker() };
+      g.tr.add(g.y); feed.style.scrollSnapType = "none";
     }, { passive: true });
     feed.addEventListener("touchmove", e => {
-      if (y0 == null) return;
-      y = e.touches[0].clientY; feed.scrollTop = s0 - (y - y0);
+      if (!g) return;
+      g.y = e.touches[0].clientY; g.tr.add(g.y);
+      const want = g.s0 - (g.y - g.y0), top = Math.max(0, Math.min(g.max, want)), over = want - top;
+      feed.scrollTop = top;
+      if (over) { const box = over < 0 ? feed.firstElementChild : feed.lastElementChild; if (g.box !== box) pull(g.box, 0); g.box = box; pull(box, -soft(over, g.h)); }
+      else if (g.box) { pull(g.box, 0); g.box = null; }
     }, { passive: true });
-    const end = () => {
-      if (y0 == null) return;
-      const dy = y - y0, v = dy / Math.max(1, performance.now() - t0), h = feed.clientHeight;
-      let t = Math.round(s0 / h);
-      if (dy < -h * 0.3 || (dy < -24 && v < -0.35)) t++;
-      else if (dy > h * 0.3 || (dy > 24 && v > 0.35)) t--;
-      const last = feed.querySelector(".end"), max = last ? last.offsetTop : (slides.length - 1) * h;
-      unlockSound(t);
-      feed.scrollTo({ top: Math.max(0, Math.min(max, t * h)), behavior: Math.abs(dy) < 6 ? "auto" : "smooth" });
-      snapT = setTimeout(() => { feed.style.scrollSnapType = ""; }, 450);
-      y0 = null;
+    const end = e => {
+      if (!g) return;
+      const { y0, y, from, h, max, box } = g, dy = y - y0, v = e && e.type === "touchend" ? g.tr.v() : 0;
+      g = null;
+      let t = from;
+      if (dy < -10 && v < -0.3) t++;
+      else if (dy > 10 && v > 0.3) t--;
+      else if (dy < -h * 0.3 && v < 0.3) t++;  // 大きく動かしても、逆に弾いて離したら戻る
+      else if (dy > h * 0.3 && v > -0.3) t--;
+      back(box);
+      t = Math.max(0, Math.min(Math.round(max / h), t));
+      if (t < slides.length) unlockSound(t);
+      glide(t, Math.min(max, t * h), -v);
     };
     feed.addEventListener("touchend", end); feed.addEventListener("touchcancel", end);
   })();
